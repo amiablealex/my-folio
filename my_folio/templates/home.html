@@ -37,11 +37,12 @@
 </div>{% endfor %}</div>
 </details>
 </div></div>
-<div class="wrap">
-<section class="card narrow">
+<div class="wrap{{ " g2" if coming }}">
+<section class="card{{ "" if coming else " narrow" }}">
 <div class="row btw"><div class="row nw base"><h2>Where it sits</h2>{% if by == "strategy" %}{{ ui.go(url_for('strategy.page'), "Strategy") }}{% else %}{{ ui.go(url_for('setup.page'), "Setup") }}{% endif %}</div><div class="seg wr" role="group" aria-label="Group by">{% for key, name in groupings.items() %}<a data-swap href="{{ url_for('main.home', by=key, month=month, year=None if chart.year else 'all') }}"{% if key == by %} class="on" aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</div></div>
 {% for r in sits %}<div class="sit"><div class="row btw nw"><span class="el"><span class="b">{{ r.name }}</span>{% if r.detail %} <span class="soft s">{{ r.detail }}</span>{% endif %}</span><span class="n">{{ ui.amount(r.value, cls="b") }}{% if r.percent is not none %} <span class="soft s pc">{{ r.percent }}%</span>{% else %} <span class="pc"></span>{% endif %}</span></div><div class="bar"><i{% if r.value < 0 %} class="neg"{% endif %} style="width:{{ r.width }}%"></i></div></div>{% endfor %}
 </section>
+{% if coming %}<section class="card tight"><div class="row nw base"><h2>Coming up</h2>{{ ui.go(url_for("budget.renewals"), "Renewals") }}</div><div>{% for c in coming %}<a class="row nw next" href="{{ url_for('budget.page', open=c.item.category_id, year=c.year) }}"><span class="n soft when">{{ c.day|short_day }}</span><span class="el">{{ c.item.name }} renews</span>{% if c.price %}<span class="grow r">{{ ui.amount(c.price) }}{% if not c.item.yearly %} <span class="s soft">/m</span>{% endif %}</span>{% endif %}</a>{% endfor %}</div></section>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

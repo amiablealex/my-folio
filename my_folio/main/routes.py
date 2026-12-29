@@ -2,6 +2,7 @@ from flask import Blueprint, render_template, request
 
 from .. import money, web
 from ..book import Book, Plan, asset_class
+from ..budget.sums import Budget
 from ..db import db
 from ..models import Account
 
@@ -41,6 +42,7 @@ def home():
         legend=legend,
         listed=len(listed),
         ticked=sum(a.counted for a in listed),
+        coming=Budget(db()).coming_up(),
     )
 
 
@@ -125,7 +127,7 @@ def sits(book, month, by):
         name_of = {
             "class": lambda h: asset_class(h).name,
             "type": lambda h: h.account.type.name,
-            "provider": lambda h: h.account.provider.name,
+            "provider": lambda h: h.account.provider.name if h.account.provider else "No provider",
             "tax": lambda h: h.account.type.tax.name,
         }[by]
     totals = list(book.group(month, name_of).items())

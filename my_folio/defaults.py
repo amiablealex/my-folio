@@ -1,9 +1,21 @@
 """What a new login starts with. All of it can be changed or removed."""
 
-from .models import AccountType, AssetClass, Label, Setting, Strategy, TaxStatus
+from .models import (
+    AccountType,
+    AssetClass,
+    BudgetItem,
+    Category,
+    Label,
+    Setting,
+    Strategy,
+    TaxStatus,
+    Unit,
+)
 
 CLASSES = ["Cash", "Stocks and funds", "Company shares", "Crypto", "Property", "0% cards"]
 TAX = ["Taxable", "Tax-free", "Pension", "Property"]
+
+UNITS = ["BTC", "ETH", "EUR", "USD"]
 
 # name, asset class, tax status, has holdings, money owed
 TYPES = [
@@ -17,7 +29,8 @@ TYPES = [
     ("SIPP", "Stocks and funds", "Pension", True, False),
     ("Workplace pension", "Stocks and funds", "Pension", False, False),
     ("Share scheme", "Company shares", "Taxable", True, False),
-    ("Crypto", "Crypto", "Taxable", True, False),
+    ("Crypto wallet", "Crypto", "Taxable", False, False),
+    ("Crypto exchange", "Crypto", "Taxable", True, False),
     ("Property", "Property", "Property", False, False),
     ("Mortgage", "Property", "Property", False, True),
     ("0% card", "0% cards", "Taxable", False, True),
@@ -46,13 +59,40 @@ STRATEGIES = {
 }  # fmt: skip
 
 
+PAY = [("Salary", "in"), ("Pension", "out"), ("Income tax", "out"), ("National Insurance", "out")]
+COLOURS = [
+    "#2a6fb0", "#e07a2c", "#149080", "#d99e16", "#c4528c", "#4b8f2f", "#8a5fd0", "#d14b45",
+    "#3fa0c8", "#5b7f95", "#b0803a", "#6d8b3f", "#a0527a",
+]  # fmt: skip
+CATEGORIES = [
+    "Mortgage", "Essential bills", "Monthly spending", "Infrequent spends", "Subscriptions",
+    "Tech", "Charity", "Long-term saving", "Strategic spending",
+]  # fmt: skip
+
+
 def ensure(session):
+    _lists(session)
+    _budget(session)
+
+
+def _budget(session):
+    if session.get(Setting, "budget"):
+        return
+    for i, (name, kind) in enumerate(PAY):
+        session.add(BudgetItem(name=name, kind=kind, position=i))
+    for i, name in enumerate(CATEGORIES):
+        session.add(Category(name=name, colour=COLOURS[i], position=i))
+    session.add(Setting(key="budget", value="1"))
+    session.commit()
+
+
+def _lists(session):
     """Add the starting lists once. Later changes to them are left alone."""
     if session.get(Setting, "defaults"):
         return
     classes = {n: AssetClass(name=n, position=i) for i, n in enumerate(CLASSES)}
     tax = {n: TaxStatus(name=n, position=i) for i, n in enumerate(TAX)}
-    session.add_all([*classes.values(), *tax.values()])
+    session.add_all([*classes.values(), *tax.values(), *(Unit(name=n) for n in UNITS)])
     for i, (name, cls, status, holdings, owed) in enumerate(TYPES):
         session.add(
             AccountType(

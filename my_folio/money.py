@@ -1,7 +1,7 @@
 """Sums and formatting. Plain functions, so every one of them is tested."""
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from .problem import Problem
@@ -19,7 +19,7 @@ def pounds(pence, sign=False):
     return f"{lead}£{whole:,}"
 
 
-UNIT_PLACES = 8  # a quantity is kept in hundred-millionths, enough for crypto
+UNIT_PLACES = 8  # quantities and prices are kept in hundred-millionths
 _NUMBER = r"(?:\d+\.?\d*|\.\d+)"
 
 
@@ -35,22 +35,29 @@ def parse(text, places=2):
     return int(scaled)
 
 
-def box(amount, places=2):
-    """The same number as it should look in a box: 1,234 or 1,234.50."""
+def box(amount, places=2, least=0):
+    """The same number as it should look in a box: 1,234 or 1,234.50.
+
+    With more places, spare zeros go, down to the least number asked for.
+    """
     if amount is None:
         return ""
     whole, part = divmod(abs(amount), 10**places)
     text = f"{whole:,}"
     if part:
-        digits = f"{part:0{places}d}"
-        text += "." + (digits if places == 2 else digits.rstrip("0"))
+        digits = f"{part:0{places}d}".rstrip("0")
+        text += "." + digits.ljust(2 if places == 2 else least, "0")
     return f"-{text}" if amount < 0 else text
 
 
-def times(quantity, pence):
-    """A quantity in hundred-millionths at a price, to the nearest penny."""
-    value = abs(quantity) * pence
-    value = (value + 10**UNIT_PLACES // 2) // 10**UNIT_PLACES
+def price_box(price):
+    return box(price, UNIT_PLACES, least=2)
+
+
+def times(quantity, price):
+    """A quantity at a price in pounds, both in hundred-millionths, as whole pence."""
+    pence = 10 ** (2 * UNIT_PLACES - 2)
+    value = (abs(quantity) * price + pence // 2) // pence
     return -value if quantity < 0 else value
 
 
@@ -102,6 +109,25 @@ def year_start(month):
 
 def year_name(start):
     return f"{start}/{(start + 1) % 100:02d}"
+
+
+def year_begins(start):
+    return date(start, 4, 1)
+
+
+def month_end(month):
+    y, m = map(int, add_months(month, 1).split("-"))
+    return date(y, m, 1) - timedelta(days=1)
+
+
+def short_day(day):
+    return f"{day.day} {MONTHS[day.month - 1]}"
+
+
+def twelfth(pence):
+    """A year's amount as a monthly one, to the nearest penny."""
+    part = (abs(pence) + 6) // 12
+    return -part if pence < 0 else part
 
 
 def year_months(start):

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% import "_budget.html" as b with context %}
+{% block title %}Bank pots · my-folio{% endblock %}
+{% block main %}
+<div class="wrap">
+{{ b.head("pots", year, before, after) }}
+{% for r in rows %}{% set p = r.pot %}{% set h = r.holds %}<section class="card pot">
+<div class="potl"><div class="row nw">{{ ui.save("pot-%d"|format(p.id), url_for("budget.edit_pot", pot_id=p.id, field="name"), p.name, "Pot name", cls="q b name p0") }}<span class="n fix">{{ ui.amount(r.monthly, cls="mid") }}<span class="s soft"> /m</span></span></div>
+{% for c, value in r.categories %}<div class="row nw potc"><i class="dot" style="background:{{ c.colour }}"></i><a class="tl el" title="Edit in Monthly" href="{{ url_for('budget.page', year=year, open=c.id) }}">{{ c.name }}</a><span class="grow r">{{ ui.amount(value) }}</span><button class="btn x" type="button" data-post="{{ url_for('budget.edit_category', category_id=c.id, field='pot') }}" value="" aria-label="Take {{ c.name }} out" title="Take out of this pot">×</button></div>{% endfor %}
+<select class="in" id="add-{{ p.id }}" data-save="{{ url_for('budget.edit_pot', pot_id=p.id, field='category') }}" data-whole aria-label="Add a category to {{ p.name }}"><option value="">+ Category</option>{% for c in budget.categories if c.pot_id != p.id %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>
+<div class="row nw"><select class="in" id="account-{{ p.id }}" data-save="{{ url_for('budget.edit_pot', pot_id=p.id, field='account') }}" data-whole aria-label="Account that holds {{ p.name }}"><option value="">No account linked</option>{% for a in r.accounts %}<option value="{{ a.id }}"{% if a.id == p.account_id %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</select><button class="btn x" type="button" data-post="{{ url_for('budget.delete_pot', pot_id=p.id) }}">Delete</button></div></div>
+<div class="potr">
+{% if h %}<div class="g2x"><div class="row btw"><span class="row base"><span class="b">In the pot, {{ h.month|long_month }}</span>{{ ui.go(url_for("checkin.page", month=h.month), "Check-in") }}{% if h.short %}<span class="hot b">{{ ui.private(h.short|pounds) }} short for yearly bills</span>{% endif %}</span>{{ ui.amount(h.balance, cls="mid") }}</div>
+{% set whole = [h.bills + h.spend + h.carried, 1]|max %}
+<div class="pseg" aria-hidden="true"><i style="width:{{ 100 * h.bills / whole }}%;background:#2a6fb0"></i><i style="width:{{ 100 * h.spend / whole }}%;background:{{ '#1f9a6f' if h.over else '#d99e16' }}"></i>{% if h.carried %}<i style="width:{{ 100 * h.carried / whole }}%;background:#7fc4a9"></i>{% endif %}</div>
+<div class="pr"><i class="dot" style="background:#2a6fb0"></i><span>For yearly bills</span>{{ ui.amount(h.bills, cls="b") }}</div>
+<div class="pr"><i class="dot" style="background:{{ '#1f9a6f' if h.over else '#d99e16' }}"></i><span>{{ "Left over" if h.over else "To spend this year" }}{% if h.saved is not none %} <span class="s soft">saved {{ ui.amount(h.saved) }}, spent {{ ui.amount(h.spent) }}</span>{% endif %}</span>{{ ui.amount(h.spend, cls="b") }}</div>
+{% if h.carried %}<div class="pr"><i class="dot" style="background:#7fc4a9"></i><span class="row">Left over from {{ (year - 1)|year_name }}{% if h.moved %} <span class="s soft">moved, counts from {{ h.moved|long_month }}'s check-in</span>{% elif h.latest %} <button class="btn" type="button" data-post="{{ url_for('budget.moved', pot_id=p.id) }}" title="You have moved it to another account">I've moved it</button>{% endif %}</span>{{ ui.amount(h.carried, cls="b") }}</div>{% endif %}
+</div>{% elif not p.account_id %}<p class="soft">Link the account that holds this pot to see what its balance is for.</p>
+{% elif year <= budget.now %}<p class="soft">Finish a check-in to see what its balance is for.</p>{% endif %}
+{% set c = r.chart %}{% if c %}<div class="g2x"><div class="row btw"><span class="row base"><span class="b">Yearly bills left to pay</span>{{ ui.go(url_for("budget.renewals", year=year), "Renewals") }}</span><span>{{ ui.amount(c.left, cls="b") }} <span class="soft">of {{ ui.amount(c.whole) }}</span></span></div>
+<div class="ch bills"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="{{ c.area }}" fill="#e4eef7"/><path d="{{ c.line }}" fill="none" stroke="#2a6fb0" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+{% if c.today is not none %}<span class="today s soft" style="left:{{ c.today }}%">Today</span>{% endif %}
+{% for d in c.drops %}<span class="drop" style="top:{{ d.top }}%;{{ 'left' if d.right else 'right' }}:{{ d.x }}%"><span class="b">{{ d.item.name }}</span> {{ ui.amount(d.price) }}{% if not d.known %} est.{% endif %} <span class="soft n">{{ d.day|short_day }}</span></span>{% endfor %}</div>
+<div class="ax dark">{% for x, m in months %}<span style="left:{{ x }}%">{{ m }}</span>{% endfor %}</div>
+<div class="dl">{% for d in c.drops %}<div class="row nw"><span class="n soft when">{{ d.day|short_day }}</span><span class="el">{{ d.item.name }}</span><span class="grow r">{{ ui.amount(d.price) }}</span></div>{% endfor %}</div></div>{% endif %}
+</div></section>{% endfor %}
+<div><button class="btn" type="button" data-added="input[id^=pot-]" data-post="{{ url_for('budget.add_pot') }}">+ Pot</button></div>
+{% if loose %}<section class="card tight"><h2>Straight from current account</h2><div class="row keys">{% for c, value in loose %}<span class="row nw"><i class="dot" style="background:{{ c.colour }}"></i>{{ c.name }} {{ ui.amount(value, cls="b") }}</span>{% endfor %}</div></section>{% endif %}
+</div>
+{% endblock %}

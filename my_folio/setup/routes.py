@@ -1,3 +1,5 @@
+import re
+
 from flask import Blueprint, render_template, request
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +15,7 @@ from ..models import (
     Holding,
     Provider,
     TaxStatus,
+    Unit,
 )
 from ..problem import Problem
 from ..web import back, get, last_place, move_up, share, text, undoable
@@ -24,11 +27,13 @@ LISTS = {
     "type": (AccountType, "Account types"),
     "class": (AssetClass, "Asset classes"),
     "tax": (TaxStatus, "Tax statuses"),
+    "unit": (Unit, "Units"),
 }
+BY_NAME = (Provider, Unit)  # the rest keep the order they were added in
 
 
 def _in_order(model):
-    order = (model.name,) if model is Provider else (model.position, model.id)
+    order = (model.name,) if model in BY_NAME else (model.position, model.id)
     return db().scalars(select(model).order_by(*order)).all()
 
 
@@ -47,6 +52,7 @@ def page():
         types=_in_order(AccountType),
         classes=_in_order(AssetClass),
         taxes=_in_order(TaxStatus),
+        units=_in_order(Unit),
         used=_used(),
     )
 
@@ -59,11 +65,14 @@ def _used():
         "type": ids(Account.type_id),
         "class": ids(AccountType.class_id) | ids(Holding.class_id),
         "tax": ids(AccountType.tax_id),
+        "unit": ids(Holding.unit_id),
     }
 
 
 def provider(name):
-    """The provider with this name, added if it's new."""
+    """The provider with this name, added if it's new. A home has none."""
+    if not name:
+        return None
     found = db().scalar(select(Provider).where(func.lower(Provider.name) == name.lower()))
     if not found:
         found = Provider(name=name)
@@ -80,7 +89,7 @@ def add_account():
     kind = get(AccountType, request.form.get("type"))
     account = Account(
         name=text(60, name="name"),
-        provider=provider(text(60, name="provider")),
+        provider=provider(text(60, needed=False, name="provider")),
         type=kind,
         position=last_place(Account),
     )
@@ -99,7 +108,7 @@ def edit_account(account_id, field):
         if len(account.holdings) == 1 and account.holdings[0].name == old:
             account.holdings[0].name = account.name
     elif field == "provider":
-        account.provider = provider(text(60))
+        account.provider = provider(text(60, needed=False))
     elif field == "type":
         account.type = get(AccountType, request.form.get("value"))
         if not account.type.has_holdings and not account.holdings:
@@ -161,14 +170,13 @@ def edit_holding(holding_id, field):
         chosen = request.form.get("value")
         h.class_id = get(AssetClass, chosen).id if chosen else None
     else:
-        unit = text(10, needed=False).upper()
-        if unit and not unit.isalnum():
-            raise Problem("Use letters and numbers, such as ETH.")
-        if bool(unit) != bool(h.unit) and db().scalar(
+        chosen = request.form.get("value")
+        unit_id = get(Unit, chosen).id if chosen else None
+        if bool(unit_id) != bool(h.unit_id) and db().scalar(
             select(Balance.amount).where(Balance.holding_id == h.id).limit(1)
         ):
-            raise Problem("This already has balances. Add a new holding instead.")
-        h.unit = unit
+            raise Problem("This already has balances. Clear them, or add a new one instead.")
+        h.unit_id = unit_id
     db().commit()
     return back()
 
@@ -184,24 +192,24 @@ def delete_holding(holding_id):
 # ── Lists ────────────────────────────────────────────────────────────────
 
 
-@bp.post("/list/<any(provider,type,class,tax):kind>")
+@bp.post("/list/<any(provider,type,class,tax,unit):kind>")
 def add_to_list(kind):
     model, _ = LISTS[kind]
-    row = model(name=text(60, name="name"))
+    row = model(name=_list_name(kind, text(60, name="name")))
     if kind == "type":
         row.asset_class = _in_order(AssetClass)[0]
         row.tax = _in_order(TaxStatus)[0]
-    if kind != "provider":
+    if model not in BY_NAME:
         row.position = last_place(model)
     db().add(row)
     _save_unique(row.name)
     return back()
 
 
-@bp.post("/list/<any(provider,type,class,tax):kind>/<int:row_id>/name")
+@bp.post("/list/<any(provider,type,class,tax,unit):kind>/<int:row_id>/name")
 def rename(kind, row_id):
     row = get(LISTS[kind][0], row_id)
-    row.name = text(60)
+    row.name = _list_name(kind, text(60))
     _save_unique(row.name)
     return back()
 
@@ -226,16 +234,26 @@ def edit_type(row_id, field):
     return back()
 
 
-@bp.post("/list/<any(provider,type,class,tax):kind>/<int:row_id>/delete")
+@bp.post("/list/<any(provider,type,class,tax,unit):kind>/<int:row_id>/delete")
 def remove_from_list(kind, row_id):
     row = get(LISTS[kind][0], row_id)
     if row.id in _used()[kind]:
         raise Problem(f"{row.name} is in use.")
-    if kind != "provider" and len(_in_order(LISTS[kind][0])) == 1:
+    if type(row) not in BY_NAME and len(_in_order(type(row))) == 1:
         raise Problem("Keep at least one.")
     with undoable(f"{row.name} removed"):
         db().delete(row)
     return back()
+
+
+def _list_name(kind, name):
+    if kind != "unit":
+        return name
+    if re.fullmatch(r"[£\d.,\s]*\d[£\d.,\s]*", name):
+        raise Problem("Enter a name such as BTC. Amounts go in Check-in.")
+    if name.upper() in ("£", "GBP"):
+        raise Problem("Pounds are already there.")
+    return name.upper()
 
 
 def _save_unique(name):

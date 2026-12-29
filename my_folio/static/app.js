@@ -121,9 +121,22 @@ document.addEventListener("input", (e) => {
   e.target.dataset.typing = "1";
   e.target.removeAttribute("aria-invalid");
 });
-document.addEventListener("change", async (e) => {
+document.addEventListener("change", (e) => {
   const box = e.target;
   if (!box.matches("[data-save]")) return;
+  // A date is "changed" by each digit typed, so wait until typing has stopped.
+  clearTimeout(box.waiting);
+  if (box.type !== "date" || box !== document.activeElement) return keep(box);
+  box.waiting = setTimeout(() => keep(box), 1500);
+});
+document.addEventListener("focusout", (e) => {
+  if (!e.target.waiting) return;
+  clearTimeout(e.target.waiting);
+  if (e.target.dataset.typing) keep(e.target);
+});
+const keep = async (box) => {
+  box.waiting = 0;
+  if (!box.isConnected) return;
   delete box.dataset.typing;
   const data = new FormData();
   data.set("value", box.type === "checkbox" ? (box.checked ? "1" : "0") : box.value);
@@ -132,7 +145,7 @@ document.addEventListener("change", async (e) => {
     box.setAttribute("aria-invalid", "true");
     box.dataset.typing = "1"; // keep what was typed so it can be put right
   }
-});
+};
 document.addEventListener("focusin", (e) => { if (e.target.matches("input.amount")) e.target.select(); });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || !e.target.matches("input[data-save]")) return;

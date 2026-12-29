@@ -12,6 +12,7 @@ from my_folio.models import (
     Setting,
     Strategy,
     TaxStatus,
+    Unit,
 )
 
 
@@ -222,3 +223,57 @@ def test_a_new_holding_is_left_open_for_naming(pages):
     assert add("/check-in/2026-12") == f"/check-in/2026-12?edit={a}"
     assert add("/setup?open=99") == f"/setup?open={a}"
     assert 'value="New holding"' in pages.get(f"/check-in/2026-12?edit={a}").text
+
+
+def unit_ids(pages):
+    with pages.db() as s:
+        return {u.name: u.id for u in s.query(Unit)}
+
+
+def test_units_come_from_a_list(pages):
+    a, h = pages.account("Euro savings", "Easy-access savings")
+    pages.save("/setup/list/unit", name="chf")
+    ids = unit_ids(pages)
+    assert sorted(ids) == ["BTC", "CHF", "ETH", "EUR", "USD"]
+    pages.save(f"/setup/holding/{h}/unit", str(ids["CHF"]))
+    assert "CHF is in use" in pages.save(f"/setup/list/unit/{ids['CHF']}/delete", ok=False).text
+    pages.save(f"/setup/holding/{h}/unit", "")
+    pages.save(f"/setup/list/unit/{ids['CHF']}/delete")
+    assert "CHF" not in unit_ids(pages)
+
+
+@pytest.mark.parametrize(
+    "typed,says",
+    [
+        ("5000", "Amounts go in Check-in"),
+        ("£1,200.50", "Amounts go in Check-in"),
+        ("gbp", "already there"),
+        ("£", "already there"),
+        ("btc", "already there"),
+    ],
+)
+def test_an_amount_is_not_a_unit(pages, typed, says):
+    assert says in pages.save("/setup/list/unit", name=typed, ok=False).text
+    assert (
+        says in pages.save(f"/setup/list/unit/{unit_ids(pages)['EUR']}/name", typed, ok=False).text
+    )
+
+
+def test_a_home_needs_no_provider(pages):
+    a, h = pages.account("Home", "Property", provider="")
+    pages.balance("2026-11", h, "300000")
+    pages.finish("2026-11")
+    assert "No provider" in pages.get("/?by=provider").text
+    pages.save(f"/setup/account/{a}/provider", "Land Co")
+    pages.save(f"/setup/account/{a}/provider", "")
+    assert pages.book().accounts[0].provider is None
+    pages.save(f"/setup/account/{a}/close")
+    assert "Closed 1" in pages.get("/setup").text
+
+
+def test_a_wallet_is_one_line_and_an_exchange_has_holdings(pages):
+    a, h = pages.account("BTC wallet", "Crypto wallet", provider="")
+    b, none = pages.account("Exchange", "Crypto exchange", provider="Oakbank")
+    assert h and none is None
+    page = pages.get("/setup").text
+    assert f'id="unit-{h}"' in page and "0 holdings" in page

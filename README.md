@@ -8,8 +8,8 @@ Raspberry Pi at home, keeps everything encrypted, and talks to nobody.
   else on the server can open it, including whoever runs the Pi.
 - Flask, SQLite (SQLCipher), plain CSS and a little JavaScript. No build step.
 
-**Status: 0.2.** Accounts, the monthly check-in, strategy and net worth work.
-Budget, investments, savings and fees come next.
+**Status: 0.3.** Accounts, the monthly check-in, budget, strategy and net worth
+work. Investments, savings and fees come next.
 
 - [Installing and updating on a Pi](DEPLOY.md)
 - [How the data is protected, and where that stops](docs/security.md)
@@ -42,10 +42,11 @@ ruff check . && pytest
 | `my_folio/backups.py` | Making, checking, thinning and reading backups |
 | `my_folio/money.py` | Every calculation, as plain tested functions |
 | `my_folio/book.py` | One person's balances, carried forward and added up |
+| `my_folio/budget/sums.py` | The budget, bank pots and renewals, worked out for a year |
 | `my_folio/models.py`, `defaults.py` | Tables, and what a new login starts with |
 | `my_folio/web.py` | Undo, and helpers for pages that save as you type |
-| `my_folio/auth`, `main`, `checkin`, `strategy`, `setup`, `settings` | Pages |
+| `my_folio/auth`, `main`, `checkin`, `budget`, `strategy`, `setup`, `settings` | Pages |
 
-After changing `models.py`: `PYTHONPATH=. python scripts/new_migration.py 0003 "what changed"`
+After changing `models.py`: `PYTHONPATH=. python scripts/new_migration.py 0005 "what changed"`
 
 MIT licence. The Instrument Sans font is under the SIL Open Font License.

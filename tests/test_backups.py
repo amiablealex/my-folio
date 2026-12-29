@@ -1,4 +1,5 @@
 import io
+import os
 import re
 import zipfile
 from datetime import datetime, timedelta
@@ -95,6 +96,13 @@ def test_restoring_a_login_that_exists_is_refused(sam, app):
     )
     assert "already in use" in r.text
     assert sam.signed_in()
+
+
+def test_a_large_file_can_be_uploaded(sam):
+    for size in (70_000, 1_500_000):
+        upload = {"file": (io.BytesIO(os.urandom(size)), "b.zip")}
+        r = sam.post("/settings/restore", upload)
+        assert "too large" not in r.text and "backup" in r.text
 
 
 def test_backups_belong_to_one_person(sam, app):

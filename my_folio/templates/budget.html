@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% import "_budget.html" as b with context %}
+{% block title %}Budget · my-folio{% endblock %}
+{% block main %}
+{% macro bar(at, colour) %}<i style="left:{{ at.left }}%;width:{{ at.width }}%;background:{{ colour }}"></i>{% endmacro %}
+{% macro name(item) %}{{ ui.save("item-%d"|format(item.id), url_for("budget.edit_item", item_id=item.id, field="name"), item.name, "Name") }}{% endmacro %}
+{% macro item_price(item) %}{{ b.price("price", item, year, budget.known(item, year) or not budget.due(item, year), budget.price(item, year)) }}{% endmacro %}
+<div class="wrap">
+{{ b.head("page", year, before, after) }}
+<section class="card">
+<div class="row btw nw top"><div class="split" id="split" data-part>{% if split %}<div class="strip" aria-hidden="true">{% for s in split %}<i class="k-{{ s.kind }}" style="width:{{ s.percent }}%"></i>{% endfor %}</div><div class="row keys">{% for s in split %}<span class="row nw"><i class="dot k-{{ s.kind }}"></i>{{ s.name }} <span class="b n">{{ s.percent|round|int }}%</span></span>{% endfor %}</div>{% endif %}</div>
+<a class="btn" data-swap href="{{ url_for('budget.page', year=year, edit=None if editing else 'pay') }}">{{ "Done" if editing else "Edit income" }}</a></div>
+<div>
+{% for p in fall.pay %}{% set i = p.item %}{% if editing %}<div class="it pay pay-{{ i.kind }}">{{ name(i) }}{{ item_price(i) }}{{ b.often(i) }}<span class="soft s el">{{ "Money in" if i.kind == "in" else "Taken off" }}</span>{{ b.remove(i) }}</div>
+{% else %}<div class="wf"><label class="el" for="price-{{ i.id }}">{{ i.name }}{% if i.yearly %} <span class="soft s">/y</span>{% endif %}</label><span class="tr" id="bar-{{ i.id }}" data-part>{{ bar(p.bar, "#3d6a6e" if i.kind == "in" else "#b9c2bd") }}</span>{{ b.price("price", i, year, True, budget.price(i, year), "q") }}</div>{% endif %}{% endfor %}
+{% if editing %}<div class="row adds"><button class="btn" type="button" data-added=".pay-in [id^=item-]" data-post="{{ url_for('budget.add_pay', kind='in') }}">+ Income</button><button class="btn" type="button" data-added=".pay-out [id^=item-]" data-post="{{ url_for('budget.add_pay', kind='out') }}">+ Deduction</button></div>{% endif %}
+<div class="wf b hr"><span>Take-home</span><span class="tr" id="bar-home" data-part>{{ bar(fall.home_bar, "#103b40") }}</span><span class="n r" id="home" data-part>{{ ui.amount(twelfth(fall.home)) }}</span></div>
+{% for s in fall.steps %}{% set c = s.category %}{% set on = opened == c.id %}
+<a class="wf" data-swap href="{{ url_for('budget.page', year=year, open=None if on else c.id) }}" aria-expanded="{{ 'true' if on else 'false' }}"><span class="el"><span class="soft" aria-hidden="true">{{ "▾" if on else "▸" }}</span> <span id="title-{{ c.id }}" data-part>{{ c.name }}</span></span><span class="tr" id="cat-bar-{{ c.id }}" data-part>{{ bar(s.bar, c.colour) }}</span><span class="n r" id="cat-{{ c.id }}" data-part>{{ ui.amount(twelfth(s.value)) }}</span></a>
+{% if on %}<div class="inside">{% set items = budget.of(c) %}
+{% if items %}<div class="it hd"><span>Item</span><span class="r">Amount</span><span></span><span>Next renewal</span><span></span><span class="r">Monthly</span><span></span></div>{% endif %}
+{% for i in items %}<div class="it">{{ name(i) }}{{ item_price(i) }}{{ b.often(i) }}<span class="dt">{{ b.due(i, budget.next_due(i)) }}</span><select class="in kd" id="kind-{{ i.id }}" data-save="{{ url_for('budget.edit_item', item_id=i.id, field='kind') }}" aria-label="{{ i.name }}: need, want or saving">{% for k in kinds %}<option value="{{ k }}"{% if k == i.kind %} selected{% endif %}>{{ k|capitalize }}</option>{% endfor %}</select><span class="r s mo" id="monthly-{{ i.id }}" data-part>{{ ui.private("£" ~ twelfth(budget.yearly(i, year))|box) }}</span>{{ b.remove(i) }}</div>{% endfor %}
+<div class="row adds"><button class="btn" type="button" data-added=".inside [id^=item-]" data-post="{{ url_for('budget.add_item', category_id=c.id) }}">+ Item</button>
+<input class="in w170" id="category-{{ c.id }}" data-save="{{ url_for('budget.edit_category', category_id=c.id, field='name') }}" value="{{ c.name }}" aria-label="Category name" autocomplete="off">
+<input type="color" class="in colour" id="colour-{{ c.id }}" data-save="{{ url_for('budget.edit_category', category_id=c.id, field='colour') }}" value="{{ c.colour }}" aria-label="Colour">
+<select class="in w170" id="pot-{{ c.id }}" data-save="{{ url_for('budget.edit_category', category_id=c.id, field='pot') }}" data-whole aria-label="Paid from"><option value="">Current account</option>{% for p in budget.pots %}<option value="{{ p.id }}"{% if p.id == c.pot_id %} selected{% endif %}>{{ p.name }} pot</option>{% endfor %}</select>
+{% if c.pot_id %}{{ ui.go(url_for("budget.pots", year=year), pots[c.pot_id].name ~ " pot") }}{% endif %}
+{% if not loop.first %}<button class="btn x" type="button" data-post="{{ url_for('budget.move_category', category_id=c.id) }}" aria-label="Move {{ c.name }} up">↑</button>{% endif %}<button class="btn x" type="button" data-post="{{ url_for('budget.delete_category', category_id=c.id) }}">Delete</button></div></div>{% endif %}{% endfor %}
+<div class="wf b hr"><span id="left-name" data-part>{{ "Over budget" if fall.left < 0 else "Unallocated" }}</span><span class="tr" id="bar-left" data-part>{{ bar(fall.left_bar, "#c8401f" if fall.left < 0 else "#a9b2ab") }}</span><span class="n r" id="left" data-part>{{ ui.amount(twelfth(fall.left)) }}</span></div>
+</div>
+<div><button class="btn" type="button" data-added="[id^=category-]" data-post="{{ url_for('budget.add_category') }}">+ Category</button></div>
+</section>
+</div>
+{% endblock %}

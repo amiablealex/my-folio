@@ -1,5 +1,32 @@
 # Changes
 
+## 0.3.0
+
+The budget, for each financial year from April to March.
+
+- Monthly: income and what is taken off it, then each category, as a waterfall
+  down to what's unallocated. Items are monthly or yearly, and a need, want or
+  saving. A price carries on into later years until you change it there.
+- Bank pots: group categories into the pots you really have and link each to its
+  account. Shows how much of the balance is for yearly bills, for spending this
+  year, and left over from last year.
+- Renewals: everything with a date, last year's price beside this year's.
+- Coming up, on Net worth: renewals in the next 300 days.
+
+## 0.2.1
+
+Easier account setup.
+
+- Units, such as BTC and EUR, are a list in Setup, and each account or holding
+  picks one under "Held in". Pounds need no unit and no price. Anything entered
+  as GBP in 0.2 becomes ordinary pounds.
+- Two crypto types: a wallet is one coin and has no holdings to set up, and an
+  exchange has holdings. A wallet from 0.2 whose one holding has the same name is
+  changed to the new type.
+- A provider is optional, for a home.
+- Prices keep more than two decimal places, so exchange rates are exact.
+- Fixed: uploading a backup over 64 KB could be refused as too large.
+
 ## 0.2.0
 
 Accounts, the monthly check-in and strategy.

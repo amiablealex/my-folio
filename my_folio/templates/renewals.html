@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% import "_budget.html" as b with context %}
+{% block title %}Renewals · my-folio{% endblock %}
+{% block main %}
+<div class="wrap">
+{{ b.head("renewals", year, before, after) }}
+<section class="card">
+{% if rows %}<div><div class="rn hd"><span>Renews</span><span>Bill</span><span>Paid from</span><span class="r">{{ (year - 1)|year_name }}</span><span class="r">{{ year|year_name }}</span><span class="r">Change</span><span></span></div>
+{% for r in rows %}{% set i = r.item %}<div class="rn">{{ b.due(i, r.day, "q p0") }}<span class="row nw"><i class="dot" style="background:{{ r.category.colour }}"></i><a class="tl el b" title="Edit in Monthly" href="{{ url_for('budget.page', year=year, open=i.category_id) }}">{{ i.name }}</a></span><span class="soft el">{{ pots[r.category.pot_id].name if r.category.pot_id else "Current account" }}</span><span class="r soft">{% if r.last is not none %}{{ ui.private("£" ~ r.last|box) }}{% endif %}</span><span class="row nw gap2">{{ b.price("price", i, year, r.known, r.price) }}<span class="s soft">{{ "/y" if i.yearly else "/m" }}</span></span><span class="r" id="change-{{ i.id }}" data-part>{% if r.change is not none %}{% if r.change %}{{ ui.private(("+£" if r.change > 0 else "−£") ~ r.change|abs|box, "hot" if r.change > 0 else "ok") }}{% else %}<span class="soft">same</span>{% endif %}{% endif %}</span><span class="r" id="known-{{ i.id }}" data-part>{% if r.known %}<span class="ok b">✓ Renewed</span>{% else %}<button class="btn" type="button" data-post="{{ url_for('budget.renewed', item_id=i.id, year=year) }}" title="Renewed at this price">Renewed</button>{% endif %}</span></div>{% endfor %}</div>
+{% else %}<span class="soft">No renewals this year.</span>{% endif %}
+{% if undated %}<div><select class="in w170" id="add-renewal" data-save="{{ url_for('budget.add_renewal', year=year) }}" data-whole aria-label="Add a renewal date"><option value="">+ Renewal</option>{% for i in undated %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select></div>{% endif %}
+</section>
+</div>
+{% endblock %}

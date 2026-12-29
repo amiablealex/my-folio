@@ -47,7 +47,9 @@ def create_app(**overrides):
         # The demo copy shows edits to templates, CSS and scripts on refresh.
         TEMPLATES_AUTO_RELOAD=app.config["DEMO"],
         SEND_FILE_MAX_AGE_DEFAULT=0 if app.config["DEMO"] else 30 * 24 * 60 * 60,
-        MAX_FORM_MEMORY_SIZE=64 * 1024,
+        # Must stay well above the 64 KB pieces uploads are read in, or a backup
+        # larger than that is refused.
+        MAX_FORM_MEMORY_SIZE=1024 * 1024,
     )
     app.config.update(overrides)
     app.session_interface = CookieSessions()
@@ -64,6 +66,7 @@ def create_app(**overrides):
         atexit.register(app.sign_ins.close_all)
 
     from .auth.routes import bp as auth_bp
+    from .budget.routes import bp as budget_bp
     from .checkin.routes import bp as checkin_bp
     from .cli import register_cli
     from .main.routes import bp as main_bp
@@ -72,7 +75,15 @@ def create_app(**overrides):
     from .strategy.routes import bp as strategy_bp
 
     app.url_map.converters["month"] = Month
-    for blueprint in (auth_bp, main_bp, checkin_bp, strategy_bp, setup_bp, settings_bp):
+    for blueprint in (
+        auth_bp,
+        main_bp,
+        checkin_bp,
+        budget_bp,
+        strategy_bp,
+        setup_bp,
+        settings_bp,
+    ):
         app.register_blueprint(blueprint)
     register_cli(app)
 
@@ -81,6 +92,8 @@ def create_app(**overrides):
         short_month=money.short_month,
         long_month=money.long_month,
         box=money.box,
+        short_day=money.short_day,
+        year_name=money.year_name,
         prev_month=lambda m: money.add_months(m, -1),
     )
     app.jinja_env.globals.update(version=VERSION, demo=app.config["DEMO"])

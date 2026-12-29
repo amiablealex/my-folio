@@ -35,7 +35,9 @@ class Book:
                 joinedload(Account.provider),
                 joinedload(Account.type).joinedload(AccountType.asset_class),
                 joinedload(Account.type).joinedload(AccountType.tax),
-                selectinload(Account.holdings).joinedload(Holding.own_class),
+                selectinload(Account.holdings).options(
+                    joinedload(Holding.own_class), joinedload(Holding.unit)
+                ),
             )
             .order_by(Account.position, Account.id)
         ).all()
@@ -50,14 +52,15 @@ class Book:
         ):
             self.amounts[holding_id][month] = amount
         self.prices = defaultdict(dict)
-        for month, unit, pence in session.execute(
-            select(Price.month, Price.unit, Price.pence).order_by(Price.month)
+        for month, unit_id, price in session.execute(
+            select(Price.month, Price.unit_id, Price.price).order_by(Price.month)
         ):
-            self.prices[unit][month] = pence
+            self.prices[unit_id][month] = price
 
     @property
     def units(self):
-        return sorted({h.unit for h in self.holdings if h.unit})
+        """The units in use, by name."""
+        return sorted({h.unit for h in self.holdings if h.unit}, key=lambda u: u.name)
 
     # ── One holding in one month ─────────────────────────────────────────
 
@@ -73,13 +76,13 @@ class Book:
             return None
         return self._carried(self.amounts[h.id], month)
 
-    def price(self, unit, month):
-        return self._carried(self.prices[unit], month)
+    def price(self, unit_id, month):
+        return self._carried(self.prices[unit_id], month)
 
     def pence(self, h, month):
         """Its full value in pounds and pence. A debt is still positive here."""
         amount = self.amount(h, month) or 0
-        return money.times(amount, self.price(h.unit, month) or 0) if h.unit else amount
+        return money.times(amount, self.price(h.unit_id, month) or 0) if h.unit_id else amount
 
     def value(self, h, month):
         """What it adds to my net worth: my share, with debts taken off."""

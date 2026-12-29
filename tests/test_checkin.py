@@ -1,6 +1,6 @@
 import pytest
 
-from my_folio.models import Correction, Holding, Price
+from my_folio.models import Correction, Holding, Price, Unit
 
 
 def test_opens_on_this_month_or_one_left_half_done(pages):
@@ -157,29 +157,29 @@ def test_reopening_later_leaves_the_months_away_empty(pages, isa):
 
 
 def test_quantities_use_that_months_price(pages):
-    account, _ = pages.account("Wallet", "Crypto")
-    pages.save(f"/check-in/holding/{account}")
+    _, h = pages.account("My wallet", "Crypto wallet", provider="")
     with pages.db() as s:
-        h = s.query(Holding).one().id
-    pages.save(f"/setup/holding/{h}/unit", "eth")
+        unit = {u.name: u.id for u in s.query(Unit)}
+    eth = unit["ETH"]
+    pages.save(f"/setup/holding/{h}/unit", str(eth))
     pages.balance("2026-11", h, "0.42")
     assert "Price needed" in pages.get("/check-in/2026-11").text
-    pages.save("/check-in/2026-11/price/ETH", "2,000")
+    pages.save(f"/check-in/2026-11/price/{eth}", "2,000")
     pages.finish("2026-11")
-    pages.save("/check-in/2026-12/price/ETH", "3000")
+    pages.save(f"/check-in/2026-12/price/{eth}", "3000")
     book = pages.book()
     assert (book.total("2026-11"), book.total("2026-12")) == (84000, 126000)
     # Finishing December stores its quantity, and November's price stays put.
     pages.finish("2026-12")
     with pages.db() as s:
-        assert [(p.month, p.pence) for p in s.query(Price)] == [
-            ("2026-11", 200000),
-            ("2026-12", 300000),
+        assert [(p.month, p.price) for p in s.query(Price)] == [
+            ("2026-11", 2000 * 10**8),
+            ("2026-12", 3000 * 10**8),
         ]
     assert "already has balances" in pages.save(f"/setup/holding/{h}/unit", "", ok=False).text
-    pages.save("/check-in/2026-11/price/ETH", "2100")
+    pages.save(f"/check-in/2026-11/price/{eth}", "2100")
     assert "ETH price" in pages.get("/check-in/2026-11").text
-    assert "no longer here" in pages.save("/check-in/2026-11/price/BTC", "5", ok=False).text
+    assert "no longer here" in pages.save("/check-in/2026-11/price/999", "5", ok=False).text
 
 
 def test_finishing_can_be_undone(pages):

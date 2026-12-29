@@ -142,4 +142,5 @@ def pages(app, monkeypatch):
 
     monkeypatch.setattr("my_folio.money.date", Today)
     monkeypatch.setattr("my_folio.checkin.routes.date", Today)
+    monkeypatch.setattr("my_folio.budget.sums.date", Today)
     return Pages(app).create()

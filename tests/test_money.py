@@ -59,9 +59,17 @@ def test_quantities_keep_eight_places():
     assert q == 42000001
     assert money.box(q, 8) == "0.42000001"
     assert money.box(150000000, 8) == "1.5"
-    assert money.times(q, 230000) == 96600
-    assert money.times(-150000000, 333) == -500  # 4.995 rounds up
+    assert money.times(q, 2300 * 10**8) == 96600
+    assert money.times(-150000000, 333000000) == -500  # 4.995 rounds up
     assert money.times(0, 333) == 0
+
+
+def test_prices_keep_more_than_pence():
+    euro = money.parse("0.8734", money.UNIT_PLACES)
+    assert money.times(money.parse("10,000", money.UNIT_PLACES), euro) == 873400
+    assert [money.price_box(p) for p in (euro, 150 * 10**6, 10**8, None)] == [
+        "0.8734", "1.50", "1", ""
+    ]  # fmt: skip
 
 
 @pytest.mark.parametrize(

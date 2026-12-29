@@ -3,6 +3,8 @@
 Months are text such as "2026-11", which sorts in date order.
 """
 
+from datetime import date
+
 from sqlalchemy import CheckConstraint, ForeignKey, MetaData
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -29,6 +31,15 @@ class Setting(Base):
 
 class Provider(Base):
     __tablename__ = "providers"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+
+
+class Unit(Base):
+    """Something counted in its own amounts, such as BTC or EUR, with a price in
+    pounds each month. Pounds themselves are not in the list."""
+
+    __tablename__ = "units"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(unique=True)
 
@@ -69,13 +80,13 @@ class Account(Base):
     __table_args__ = (CheckConstraint("share_bp BETWEEN 1 AND 10000", name="share"),)
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str]
-    provider_id: Mapped[int] = mapped_column(ForeignKey("providers.id"))
+    provider_id: Mapped[int | None] = mapped_column(ForeignKey("providers.id"))
     type_id: Mapped[int] = mapped_column(ForeignKey("account_types.id"))
     share_bp: Mapped[int] = mapped_column(default=10000)  # my share: 5000 = 50%
     counted: Mapped[bool] = mapped_column(default=True)  # ticked on the net worth page
     position: Mapped[int] = mapped_column(default=0)
 
-    provider: Mapped[Provider] = relationship()
+    provider: Mapped[Provider | None] = relationship()
     type: Mapped[AccountType] = relationship()
     holdings: Mapped[list["Holding"]] = relationship(
         back_populates="account",
@@ -90,7 +101,7 @@ class Holding(Base):
     kept under the account's name. An investment account has any number.
 
     From sold_month on it is gone, but the months before keep their figures.
-    With a unit, such as ETH, its amount is a quantity rather than pounds.
+    With a unit, such as BTC, its amount is a quantity rather than pounds.
     """
 
     __tablename__ = "holdings"
@@ -101,12 +112,13 @@ class Holding(Base):
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
     name: Mapped[str]
     class_id: Mapped[int | None] = mapped_column(ForeignKey("asset_classes.id"))
-    unit: Mapped[str] = mapped_column(default="")
+    unit_id: Mapped[int | None] = mapped_column(ForeignKey("units.id"))
     sold_month: Mapped[str | None]
     position: Mapped[int] = mapped_column(default=0)
 
     account: Mapped[Account] = relationship(back_populates="holdings")
     own_class: Mapped[AssetClass | None] = relationship()
+    unit: Mapped[Unit | None] = relationship()
 
 
 class Checkin(Base):
@@ -133,12 +145,15 @@ class Balance(Base):
 
 
 class Price(Base):
-    """What one unit was worth that month."""
+    """What one unit was worth that month, in hundred-millionths of a pound, so
+    that an exchange rate such as 0.8734 is kept in full."""
 
     __tablename__ = "prices"
     month: Mapped[str] = mapped_column(ForeignKey("checkins.month"), primary_key=True)
-    unit: Mapped[str] = mapped_column(primary_key=True)
-    pence: Mapped[int]
+    unit_id: Mapped[int] = mapped_column(
+        ForeignKey("units.id", ondelete="CASCADE"), primary_key=True
+    )
+    price: Mapped[int]
 
 
 class Correction(Base):
@@ -198,3 +213,68 @@ class HoldingLabel(Base):
         ForeignKey("holdings.id", ondelete="CASCADE"), primary_key=True
     )
     label_id: Mapped[int] = mapped_column(ForeignKey("labels.id", ondelete="CASCADE"))
+
+
+class Pot(Base):
+    """A real bank pot that pays for one or more budget categories."""
+
+    __tablename__ = "pots"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    account_id: Mapped[int | None] = mapped_column(ForeignKey("accounts.id", ondelete="SET NULL"))
+    position: Mapped[int] = mapped_column(default=0)
+
+    account: Mapped[Account | None] = relationship()
+
+
+class PotMove(Base):
+    """Money left over from last year that was taken out of a pot, and the first
+    check-in it is missing from."""
+
+    __tablename__ = "pot_moves"
+    pot_id: Mapped[int] = mapped_column(ForeignKey("pots.id", ondelete="CASCADE"), primary_key=True)
+    month: Mapped[str] = mapped_column(primary_key=True)
+    amount: Mapped[int]  # pence
+
+
+class Category(Base):
+    __tablename__ = "categories"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    colour: Mapped[str]
+    pot_id: Mapped[int | None] = mapped_column(ForeignKey("pots.id", ondelete="SET NULL"))
+    position: Mapped[int] = mapped_column(default=0)
+
+
+class BudgetItem(Base):
+    """A line of the budget. Without a category it is pay: money in, or something
+    taken off before it arrives.
+
+    due is when it renews. A yearly item comes round on that day every year; a
+    monthly one has a contract that ends on that date.
+    """
+
+    __tablename__ = "budget_items"
+    __table_args__ = (
+        CheckConstraint("kind IN ('in', 'out', 'need', 'want', 'saving')", name="kind"),
+        CheckConstraint("(category_id IS NULL) = (kind IN ('in', 'out'))", name="pay"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    category_id: Mapped[int | None] = mapped_column(ForeignKey("categories.id", ondelete="CASCADE"))
+    name: Mapped[str]
+    kind: Mapped[str]
+    yearly: Mapped[bool] = mapped_column(default=False)
+    due: Mapped[date | None]
+    position: Mapped[int] = mapped_column(default=0)
+
+
+class ItemPrice(Base):
+    """What an item costs from one financial year on, until a later year differs.
+    A row for a year also means that year's price is known rather than expected."""
+
+    __tablename__ = "item_prices"
+    item_id: Mapped[int] = mapped_column(
+        ForeignKey("budget_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    year: Mapped[int] = mapped_column(primary_key=True)  # 2026 is April 2026 to March 2027
+    pence: Mapped[int]  # each month, or each year for a yearly item

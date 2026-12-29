@@ -7,7 +7,7 @@ from sqlalchemy import select
 from .. import money
 from ..book import Book, asset_class, shows_holdings, title
 from ..db import db
-from ..models import Account, Balance, Checkin, Correction, Holding, Price
+from ..models import Account, Balance, Checkin, Correction, Holding, Price, Unit
 from ..problem import Problem
 from ..web import back, get, last_place, undoable
 
@@ -117,15 +117,17 @@ def _groups(book, rows, month, editing):
 
 
 def _prices(book, month):
-    units = sorted({h.unit for h in book.holdings if h.unit and not h.sold_month})
+    held = {h.unit_id for h in book.holdings if not h.sold_month}
     before = money.add_months(month, -1)
     out = []
-    for unit in units:
-        typed = book.prices[unit].get(month)
-        was = book.price(unit, before)
+    for unit in book.units:
+        if unit.id not in held:
+            continue
+        typed = book.prices[unit.id].get(month)
+        was = book.price(unit.id, before)
         out.append(
-            {"unit": unit, "text": money.box(typed), "typed": typed is not None,
-             "hint": money.box(was), "missing": typed is None and was is None}
+            {"unit": unit, "text": money.price_box(typed), "typed": typed is not None,
+             "hint": money.price_box(was), "missing": typed is None and was is None}
         )  # fmt: skip
     return out
 
@@ -139,7 +141,7 @@ def _show(h, amount):
     if amount is None:
         return "blank"
     if h.unit:
-        return f"{money.box(amount, money.UNIT_PLACES)} {h.unit}"
+        return f"{money.box(amount, money.UNIT_PLACES)} {h.unit.name}"
     return f"£{money.box(amount)}"
 
 
@@ -214,22 +216,21 @@ def same(month, holding_id):
     return back()
 
 
-@bp.post("/<month:month>/price/<unit>")
-def price(month, unit):
+@bp.post("/<month:month>/price/<int:unit_id>")
+def price(month, unit_id):
     allowed(month)
-    if not db().scalar(select(Holding.id).where(Holding.unit == unit).limit(1)):
-        raise Problem("That's no longer here. Refresh the page.")
+    unit = get(Unit, unit_id)
     checkin = row(month)
-    old = db().get(Price, (month, unit))
+    old = db().get(Price, (month, unit.id))
     typed = request.form.get("value", "").strip()
     if typed:
-        pence = money.parse(typed)
-        if pence < 0:
+        new = money.parse(typed, money.UNIT_PLACES)
+        if new < 0:
             raise Problem("A price can't be below zero.")
-        if checkin.finished and (old is None or old.pence != pence):
-            was = f"£{money.box(old.pence)}" if old else "blank"
-            _correct(f"{unit} price", month, was, f"£{money.box(pence)}")
-        db().merge(Price(month=month, unit=unit, pence=pence))
+        if checkin.finished and (old is None or old.price != new):
+            was = f"£{money.price_box(old.price)}" if old else "blank"
+            _correct(f"{unit.name} price", month, was, f"£{money.price_box(new)}")
+        db().merge(Price(month=month, unit_id=unit.id, price=new))
     elif old and not checkin.finished:
         db().delete(old)
     db().commit()
@@ -250,9 +251,9 @@ def finish(month):
             if carried is not None and month not in book.amounts[h.id]:
                 db().add(Balance(month=month, holding_id=h.id, amount=carried))
         for unit in book.units:
-            carried = book.price(unit, month)
-            if carried is not None and month not in book.prices[unit]:
-                db().add(Price(month=month, unit=unit, pence=carried))
+            carried = book.price(unit.id, month)
+            if carried is not None and month not in book.prices[unit.id]:
+                db().add(Price(month=month, unit_id=unit.id, price=carried))
     return back()
 
 
@@ -332,8 +333,8 @@ def grid():
         lines.append({"h": h, "name": title(h), "account": account, "cells": cells})
     prices = [
         {"unit": unit, "cells": [
-            {"month": m, "text": money.box(book.prices[unit].get(m)),
-             "hint": money.box(book.price(unit, m))}
+            {"month": m, "text": money.price_box(book.prices[unit.id].get(m)),
+             "hint": money.price_box(book.price(unit.id, m))}
             for m in months
         ]}
         for unit in book.units
