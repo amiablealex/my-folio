@@ -85,6 +85,7 @@ def ensure(session):
     _lists(session)
     _budget(session)
     _investments(session)
+    _savings(session)
 
 
 def _investments(session):
@@ -104,6 +105,21 @@ def _investments(session):
         if (h.own_class or h.account.type.asset_class).name == "Crypto":
             h.kind = "Crypto"
     session.add(Setting(key="investments", value="1"))
+    session.commit()
+
+
+def _savings(session):
+    """Which account types show on the savings and 0% cards pages, worked out
+    once from the types that are there."""
+    if session.get(Setting, "savings"):
+        return
+    for t in session.scalars(select(AccountType)):
+        cash = t.asset_class.name == "Cash" and not (t.owed or t.has_holdings)
+        if t.owed and t.asset_class.name == "0% cards":
+            t.page = "cards"
+        elif cash and t.name != "Current account":
+            t.page = "savings"
+    session.add(Setting(key="savings", value="1"))
     session.commit()
 
 

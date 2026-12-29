@@ -1,5 +1,4 @@
 import re
-from datetime import date
 
 from flask import Blueprint, render_template, request
 from sqlalchemy import select
@@ -10,7 +9,7 @@ from ..db import db
 from ..defaults import COLOURS
 from ..models import Account, BudgetItem, Category, ItemPrice, Pot, PotMove
 from ..problem import Problem
-from ..web import back, get, last_place, move_up, text, undoable
+from ..web import back, day, get, last_place, move_up, text, undoable
 from .sums import KINDS, Budget
 
 bp = Blueprint("budget", __name__, url_prefix="/budget")
@@ -103,11 +102,11 @@ def renewals():
     year = _year(budget)
     categories = {c.id: c for c in budget.categories}
     rows = []
-    for day, item in budget.renewals(year):
+    for when, item in budget.renewals(year):
         price, last = budget.price(item, year), budget.price(item, year - 1)
         known = budget.known(item, year)
         rows.append({
-            "day": day, "item": item, "category": categories[item.category_id],
+            "day": when, "item": item, "category": categories[item.category_id],
             "price": price, "last": last, "known": known,
             "change": price - last if known and last is not None else None,
         })  # fmt: skip
@@ -200,21 +199,11 @@ def edit_item(item_id, field):
     elif item.category_id is None:
         raise Problem("Pay has no renewal date.")
     elif field == "due":
-        item.due = _day(value) if value else None
+        item.due = day(value) if value else None
     elif value in KINDS:
         item.kind = value
     db().commit()
     return back()
-
-
-def _day(typed):
-    try:
-        day = date.fromisoformat(typed)
-    except ValueError:
-        day = None
-    if not day or not 2000 <= day.year <= 2100:
-        raise Problem("Enter a date.")
-    return day
 
 
 @bp.post("/item/<int:item_id>/price/<int:year>")

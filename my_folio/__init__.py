@@ -71,6 +71,8 @@ def create_app(**overrides):
     from .cli import register_cli
     from .investments.routes import bp as investments_bp
     from .main.routes import bp as main_bp
+    from .savings.routes import bp as savings_bp
+    from .savings.routes import cards_bp
     from .settings.routes import bp as settings_bp
     from .setup.routes import bp as setup_bp
     from .strategy.routes import bp as strategy_bp
@@ -82,6 +84,8 @@ def create_app(**overrides):
         checkin_bp,
         budget_bp,
         investments_bp,
+        savings_bp,
+        cards_bp,
         strategy_bp,
         setup_bp,
         settings_bp,

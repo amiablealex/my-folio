@@ -218,7 +218,7 @@ def rename(kind, row_id):
     return back()
 
 
-@bp.post("/list/type/<int:row_id>/<any(class,tax,holdings,owed,isa):field>")
+@bp.post("/list/type/<int:row_id>/<any(class,tax,holdings,owed,isa,page):field>")
 def edit_type(row_id, field):
     row = get(AccountType, row_id)
     value = request.form.get("value")
@@ -232,6 +232,8 @@ def edit_type(row_id, field):
             for account in db().scalars(select(Account).where(Account.type_id == row.id)):
                 if not account.holdings:
                     account.holdings.append(Holding(name=account.name))
+    elif field == "page":
+        row.page = value if value in ("savings", "cards") else None
     elif field == "isa":
         row.isa = value == "1"
     else:

@@ -28,6 +28,7 @@ from .models import (
     Pot,
     Price,
     Provider,
+    Rate,
     Unit,
 )
 from .money import add_months, month_end, this_month, twelfth, year_start
@@ -52,6 +53,7 @@ ACCOUNTS = [
     ("Flat", None, "Property", 50, "2. Living"),
     ("Flat mortgage", "Mill Street", "Mortgage", 50, "2. Living"),
     ("Balance transfer", "Card Co", "0% card", 100, None),
+    ("Purchase card", "Oakbank", "0% card", 100, None),
 ]
 
 # account, holding, start £, added a month £, growth a month, from, sold (months in)
@@ -71,7 +73,16 @@ HOLDINGS = [
     ("Flat mortgage", None, 181000, -610, 0, 0, None),
     ("Balance transfer", None, 4200, -150, 0, 6, None),
     ("Old shares ISA", "Emerging markets fund", 1900, 40, 0.0055, 0, None),
+    ("Purchase card", None, 900, 90, 0, 9, None),
 ]
+# account: rate % from each month
+RATES = {
+    "Rainy day": {"2025-04": 4.5, "2026-02": 4.25, "2026-09": 4.1},
+    "Fixed to 2027": {"2025-04": 4.35},
+}
+MATURES = ("Fixed to 2027", "2027-01-14", 1.5)
+# card: 0% ends, limit
+CARDS = {"Balance transfer": ("2027-11-30", 6500), "Purchase card": ("2027-02-28", 4000)}
 # account, holding: kind, category, ISA target %, £ a month
 INVESTMENTS = {
     ("Shares ISA", "Global all-cap ETF"): ("ETF", "Global", 65, 400),
@@ -233,6 +244,14 @@ def fill(session, today=None):
             if paid_by <= this_month(today):
                 row = IsaPaid(account_id=accounts[name].id, month=paid_by, pence=amount * 100)
                 session.add(row)
+    for name, by_month in RATES.items():
+        for start, percent in by_month.items():
+            session.add(Rate(account_id=accounts[name].id, month=start, bp=round(percent * 100)))
+    name, matures, after = MATURES
+    accounts[name].ends, accounts[name].after_bp = date.fromisoformat(matures), round(after * 100)
+    accounts["Rainy day"].matched = True
+    for name, (ends, most) in CARDS.items():
+        accounts[name].ends, accounts[name].card_limit = date.fromisoformat(ends), most * 100
     chips = next(h for h in holdings if h.name == "Chip makers ETF")
     chips.own_class = classes["Stocks and funds"]
 

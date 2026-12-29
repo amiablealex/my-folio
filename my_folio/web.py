@@ -2,6 +2,7 @@
 
 import hashlib
 from contextlib import contextmanager
+from datetime import date
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from flask import flash, g, redirect, request, url_for
@@ -38,6 +39,17 @@ def share():
     if not 1 <= bp <= 10000:
         raise Problem("Enter a share between 0.01 and 100.")
     return bp
+
+
+def day(typed):
+    """A date from a date box."""
+    try:
+        found = date.fromisoformat(typed)
+    except ValueError:
+        found = None
+    if not found or not 2000 <= found.year <= 2100:
+        raise Problem("Enter a date.")
+    return found
 
 
 def get(model, key):

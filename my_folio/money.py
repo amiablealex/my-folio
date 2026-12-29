@@ -87,6 +87,10 @@ def add_months(month, n):
     return f"{i // 12:04d}-{i % 12 + 1:02d}"
 
 
+def today():
+    return date.today()
+
+
 def this_month(today=None):
     return (today or date.today()).strftime("%Y-%m")
 

@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request
+from flask import Blueprint, render_template, request, url_for
 
 from .. import money, web
 from ..book import Book, Plan, asset_class
@@ -6,6 +6,7 @@ from ..budget.sums import Budget
 from ..db import db
 from ..investments.sums import Isa
 from ..models import Account
+from ..savings.sums import ending
 
 bp = Blueprint("main", __name__)
 
@@ -43,9 +44,29 @@ def home():
         legend=legend,
         listed=len(listed),
         ticked=sum(a.counted for a in listed),
-        coming=Budget(db()).coming_up(),
+        coming=_coming(book),
         isa=_isa(book, picture),
     )
+
+
+def _coming(book, most=8):
+    """Renewals, fixed rates maturing and 0% deals ending, soonest first."""
+    today = money.today()
+    rows = [
+        {"day": c["day"], "text": f"{c['item'].name} renews", "price": c["price"],
+         "monthly": not c["item"].yearly, "soon": False,
+         "url": url_for("budget.page", open=c["item"].category_id, year=c["year"])}
+        for c in Budget(db()).coming_up()
+    ]  # fmt: skip
+    for a in ending(book.accounts, today):
+        card = a.type.page == "cards"
+        rows.append(
+            {"day": a.ends, "text": f"{a.name} {'0% ends' if card else 'matures'}",
+             "price": abs(book.account_value(a, book.latest)), "monthly": False,
+             "soon": card and (a.ends - today).days < 90,
+             "url": url_for("cards.page" if card else "savings.page")}
+        )  # fmt: skip
+    return sorted(rows, key=lambda r: r["day"])[:most]
 
 
 def _isa(book, picture):

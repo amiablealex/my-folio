@@ -1,5 +1,15 @@
 # Changes
 
+## 0.5.0
+
+- Savings: a rate for each account, a maturity date and the rate after it for
+  fixed ones, and the interest building up over the financial year. A new rate
+  counts from the month it is typed.
+- 0% cards: when each deal ends, the total owed against the savings you tick,
+  and what those savings earn a year.
+- Coming up, on Net worth, also shows fixed rates maturing and 0% deals ending.
+- Setup: which page each account type also shows on.
+
 ## 0.4.0
 
 - Investments: everything invested, across accounts and providers, split by

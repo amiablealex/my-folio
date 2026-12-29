@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Savings · my-folio{% endblock %}
+{% block main %}
+<div class="wrap">
+<div class="row btw"><h1>Savings</h1><div class="row nw">{{ ui.step(before and url_for("savings.page", year=before), True, "Previous year") }}<span class="b n">{{ year|year_name }}</span>{{ ui.step(after and url_for("savings.page", year=after), False, "Next year") }}{{ ui.eye() }}</div></div>
+<section class="card">
+{% if not rows %}<p>Add a savings account to see its interest.</p><div><a class="btn go" href="{{ url_for('setup.page') }}">Setup</a></div>{% else %}
+<div class="row btw"><div class="row nw base"><h2>Interest</h2>{{ ui.go(url_for("checkin.page", month=month), "Balances") }}</div><div class="row keys" id="interest" data-part>{% for name, value in tax %}<span class="soft">{{ name }} {{ ui.amount(value) }}</span>{% endfor %}{% if so_far is not none %}<span>So far {{ ui.amount(so_far, cls="b") }}</span>{% endif %}<span title="If balances stay as they are">{{ "Total" if year < now else "By end of March" }} {{ ui.amount(total, cls="b") }}</span></div></div>
+<div id="chart" data-part>{% if chart %}<div class="ch area"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">{% for p in chart.paths %}<path d="{{ p.d }}" fill="{{ p.colour }}" stroke="#fff" stroke-width="1.5" vector-effect="non-scaling-stroke"/>{% endfor %}</svg>
+{% if chart.today is not none %}<i class="later" style="left:{{ chart.today }}%"></i>{% endif %}
+{% for m in chart.matures %}<span class="mat{{ ' left' if m.x > 55 }}" style="{{ 'right' if m.x > 55 else 'left' }}:{{ (100 - m.x)|round(2) if m.x > 55 else m.x }}%;top:{{ (loop.index0 % 4) * 17 }}px">{{ m.name }} matures</span>{% endfor %}
+{% for m in chart.months %}<span class="hit{{ ' e' if m.x > 75 }}{{ ' st' if m.x < 12 }}" style="left:{{ m.x }}%;width:8.34%" data-tip="End of {{ m.month|short_month }}  {{ m.total|pounds }}" data-tip-hidden="{{ m.month|short_month }}"></span>{% endfor %}</div>
+<div class="ax dark">{% for m in chart.months %}<span style="left:{{ m.x }}%">{{ (m.month|short_month)[:3] }}</span>{% endfor %}</div>{% endif %}</div>
+<div><div class="sr hd"><span>Account</span><span class="r">Balance</span><span class="r p8">Rate %</span><span>Matures</span><span class="r p8">Rate after %</span><span class="r">Interest</span><span></span></div>
+{% for r in rows %}{% set a = r.account %}<div class="sr"><span class="row nw nm"><i class="dot" style="background:{{ r.colour }}"></i><span class="el">{{ a.name }}{% if a.provider %} <span class="soft s">{{ a.provider.name }}</span>{% endif %}</span></span>
+<span class="r bal">{{ ui.amount(r.balance) }}</span>
+<label data-l="Rate %">{{ ui.save("rate-%d"|format(a.id), url_for("savings.rate", account_id=a.id, year=year), r.rate|box if r.rate is not none else "", a.name ~ " rate %", cls="num", hint="0", extra='inputmode="decimal"') }}</label>
+<label data-l="Matures"><input type="date" class="in{{ '' if a.ends else ' em' }}" id="ends-{{ a.id }}" data-save="{{ url_for('savings.edit', account_id=a.id, field='ends') }}" data-whole value="{{ a.ends or '' }}" min="2000-01-01" max="2100-12-31" aria-label="{{ a.name }} maturity date" title="Only for a fixed rate"></label>
+<label data-l="After %" class="aft">{% if a.ends %}{{ ui.save("after-%d"|format(a.id), url_for("savings.edit", account_id=a.id, field="after"), a.after_bp|box if a.after_bp is not none else "", a.name ~ " rate after maturity %", cls="num", hint="0", extra='inputmode="decimal"') }}{% endif %}</label>
+<span class="r int" id="interest-{{ a.id }}" data-part>{{ ui.amount(r.interest, cls="b") }}</span>
+<span class="rm">{% if r.added %}<button class="btn x" type="button" data-post="{{ url_for('savings.remove', account_id=a.id) }}" aria-label="Remove {{ a.name }} from Savings" title="Remove from Savings">×</button>{% endif %}</span></div>{% endfor %}</div>{% endif %}
+{% if others %}<div><select class="in w170" id="add-saver" data-save="{{ url_for('savings.add') }}" data-whole aria-label="Add an account that pays interest"><option value="">+ Account</option>{% for a in others %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></div>{% endif %}
+</section>
+</div>
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}0% cards · my-folio{% endblock %}
+{% block main %}
+<div class="wrap">
+<div class="row btw"><h1>0% cards</h1>{{ ui.eye() }}</div>
+{% if cards.rows %}<div class="g2 even">
+<section class="card" id="matched" data-part><div class="row btw"><h2>Debt matched by savings</h2>{% if cards.debt > 0 %}{% if cards.spare < 0 %}<span class="b hot">{{ ui.amount(-cards.spare) }} unmatched</span>{% else %}<span class="b ok">✓ {{ ui.amount(cards.spare) }} spare</span>{% endif %}{% endif %}</div>
+<div class="col gap6">{% for name, total, rows in (("Debt", cards.debt, cards.rows), ("Savings", cards.saved, cards.savings|selectattr("account.matched")|list)) %}<div class="mb"><span>{{ name }}</span><div class="seg2">{% for r in rows if r.width %}<i title="{{ r.account.name }}" style="width:{{ r.width }}%;background:{{ r.colour }}"></i>{% endfor %}</div><span class="r">{{ ui.amount(total, cls="b") }}</span></div>{% endfor %}</div></section>
+<section class="card" id="earns" data-part><div class="row btw"><h2>Interest per year</h2>{{ ui.amount(cards.earns, cls="b ok") }}</div>
+{% if cards.debt > 0 %}<div class="seg2"><i style="flex:{{ cards.debt }};background:#a65a3d"></i><i style="flex:{{ [cards.earns, 1]|max }};background:#1f9a6f"></i></div><div class="row btw"><span>{{ ui.amount(cards.debt) }} debt</span><span>{{ ui.amount(cards.earns) }} at {{ (cards.rate / 100)|round(2) }}%</span></div>{% endif %}</section></div>{% endif %}
+<div class="g2 two1">
+<section class="card"><div class="row nw base"><h2>Cards</h2>{{ ui.go(url_for("checkin.page", month=cards.month), "Balances") }}</div>
+{% if cards.rows %}<div><div class="kr hd"><span>Card</span><span>0% ends</span><span class="r">Left</span><span class="r p8">Limit</span><span class="r">Balance</span><span class="r">Earns by then</span></div>
+{% for r in cards.rows %}{% set a = r.account %}<div class="kr"><span class="row nw nm"><i class="dot" style="background:{{ r.colour }}"></i>{{ ui.save("card-%d"|format(a.id), url_for("setup.edit_account", account_id=a.id, field="name"), a.name, "Card name", cls="q p0", extra='maxlength="60"') }}</span>
+<label data-l="0% ends"><input type="date" class="in{{ '' if a.ends else ' em' }}" id="ends-{{ a.id }}" data-save="{{ url_for('savings.edit', account_id=a.id, field='ends') }}" value="{{ a.ends or '' }}" min="2000-01-01" max="2100-12-31" aria-label="{{ a.name }} 0% end date"></label>
+<span class="n r" data-l="Left"><span id="left-{{ a.id }}" data-part><span{% if r.soon %} class="hot b"{% endif %}>{{ r.left }}</span></span></span>
+<label data-l="Limit">{{ ui.save("limit-%d"|format(a.id), url_for("cards.limit", account_id=a.id), a.card_limit|box, a.name ~ " limit", cls="num amount", extra='inputmode="decimal"') }}</label>
+<span class="r" data-l="Balance">{{ ui.amount(r.owed) }}</span>
+<span class="r" data-l="Earns by then"><span id="by-{{ a.id }}" data-part>{{ ui.amount(r.earns, cls="b") }}</span></span></div>{% endfor %}</div>{% endif %}
+<div><button class="btn" type="button" data-post="{{ url_for('cards.add_card') }}" data-added="[id^=card-]">+ Card</button></div></section>
+{% if cards.savings %}<section class="card"><div class="row nw base"><h2>Matched savings</h2>{{ ui.go(url_for("savings.page"), "Savings") }}</div>
+<div><div class="mr hd"><span></span><span>Account</span><span class="r">Matures</span><span class="r">Rate</span><span class="r">Balance</span></div>
+{% for r in cards.savings %}{% set a = r.account %}<label class="mr"><input type="checkbox" id="matched-{{ a.id }}" data-save="{{ url_for('savings.edit', account_id=a.id, field='matched') }}"{% if a.matched %} checked{% endif %}><span class="el">{{ a.name }}</span><span class="n r{{ ' hot' if r.locked and a.matched else ' soft' }}"{% if r.locked %} title="Later than a 0% deal ends"{% endif %}>{% if a.ends %}{{ a.ends|short_day }} {{ a.ends.year }}{% endif %}</span><span class="n r">{{ (r.rate / 100)|round(2) }}%</span><span class="r">{{ ui.amount(r.value) }}</span></label>{% endfor %}</div></section>{% endif %}
+</div></div>
+{% endblock %}

@@ -80,6 +80,7 @@ class AccountType(Base):
     has_holdings: Mapped[bool] = mapped_column(default=False)
     owed: Mapped[bool] = mapped_column(default=False)  # a debt: taken off the total
     isa: Mapped[bool] = mapped_column(default=False, server_default="0")
+    page: Mapped[str | None]  # the page it also shows on: savings or cards
     position: Mapped[int] = mapped_column(default=0)
 
     asset_class: Mapped[AssetClass] = relationship()
@@ -95,6 +96,10 @@ class Account(Base):
     type_id: Mapped[int] = mapped_column(ForeignKey("account_types.id"))
     share_bp: Mapped[int] = mapped_column(default=10000)  # my share: 5000 = 50%
     counted: Mapped[bool] = mapped_column(default=True)  # ticked on the net worth page
+    ends: Mapped[date | None]  # when a fixed rate matures, or a card's 0% ends
+    after_bp: Mapped[int | None]  # the rate once it has matured
+    matched: Mapped[bool] = mapped_column(default=False, server_default="0")  # against 0% cards
+    card_limit: Mapped[int | None]  # a card's credit limit, in pence
     position: Mapped[int] = mapped_column(default=0)
 
     provider: Mapped[Provider | None] = relationship()
@@ -173,6 +178,17 @@ class Price(Base):
         ForeignKey("units.id", ondelete="CASCADE"), primary_key=True
     )
     price: Mapped[int]
+
+
+class Rate(Base):
+    """A savings rate from one month on, in hundredths of a percent."""
+
+    __tablename__ = "rates"
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    month: Mapped[str] = mapped_column(primary_key=True)
+    bp: Mapped[int]
 
 
 class IsaPaid(Base):
