@@ -13,6 +13,9 @@ class Config:
     # password. Only compose.dev.yaml turns it on.
     DEMO = os.environ.get("FOLIO_DEMO") == "1"
 
+    # The updates checker when this is the Windows program. See desktop/.
+    DESKTOP = None
+
     # Largest upload accepted (a backup being restored).
     MAX_CONTENT_LENGTH = 32 * 1024 * 1024
 

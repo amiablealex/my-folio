@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='app.css', v=version) }}">
 <script src="{{ url_for('static', filename='early.js', v=version) }}"></script>
 <script src="{{ url_for('static', filename='app.js', v=version) }}" defer></script>
-</head>
+{% block head %}{% endblock %}</head>
 {% block body %}
 <body class="app" data-lock="{{ g.vault.lock_minutes }}" data-ping="{{ url_for('auth.still_here') }}" data-signin="{{ url_for('auth.sign_in') }}">
 <div class="side">
@@ -32,6 +32,7 @@
 {{ tab("settings.page", "Settings", "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5", True) }}
 <button class="more{{ " on" if request.blueprint in ("savings", "cards", "strategy", "setup", "settings") }}" type="button" data-menu aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>More</button>
 </nav>
+{% if desktop and desktop.found and request.blueprint != "desktop" %}<form class="new" method="post" action="{{ url_for('desktop.update') }}">{{ ui.csrf() }}<span>{{ desktop.found.version }} is ready</span><button class="btn">Update</button></form>{% endif %}
 <form class="usr" id="sign-out" method="post" action="{{ url_for('auth.sign_out') }}">{{ ui.csrf() }}<span class="b el">{{ g.person.name }}</span><button>Sign out</button></form>
 </div>
 <main id="main">{% block main %}{% endblock %}</main>

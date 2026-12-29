@@ -70,6 +70,19 @@ def changed(root, person):
         return True
 
 
+def mark_copied(person):
+    """Note that a backup was downloaded, so the page can say when. Kept beside
+    the database, so it doesn't count as a change that needs a backup."""
+    (person.folder / "copied").touch()
+
+
+def last_copied(person):
+    try:
+        return datetime.fromtimestamp((person.folder / "copied").stat().st_mtime)
+    except OSError:
+        return None
+
+
 def make(root, person, key, reason):
     """Copy, check the copy really opens, then keep it."""
     here = folder(root, person)

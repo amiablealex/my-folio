@@ -44,6 +44,7 @@ def confirm_password():
 def page():
     return render_template(
         "settings.html",
+        copied=backups.last_copied(g.person),
         backups=backups.listing(current_app.config["BACKUP_DIR"], g.person),
         lock_choices=LOCK_CHOICES,
         invite=session.pop("invite", None),
@@ -100,6 +101,7 @@ def download(backup_id):
     found = backups.find(current_app.config["BACKUP_DIR"], g.person, backup_id)
     if not found:
         raise VaultError("That backup is no longer here.")
+    backups.mark_copied(g.person)
     return send_file(
         found.path, as_attachment=True, download_name=f"my-folio-{found.id}", max_age=0
     )

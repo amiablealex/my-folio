@@ -17,6 +17,7 @@
 {{ ui.field("Name", "name", value=form.get("name", ""), autocomplete="username", extra="maxlength=30") }}
 {{ ui.field("Password, at least %d characters"|format(min), "password", "password", autocomplete="new-password", extra="minlength=%d"|format(min)) }}
 {{ ui.field("Password again", "again", "password", autocomplete="new-password") }}
+{{ ui.keep_safe() }}
 <button class="btn go">Create</button>
 </form>
 <a class="sc" href="{{ url_for('auth.setup', how='restore') }}">Restore from a backup</a>

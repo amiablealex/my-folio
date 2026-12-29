@@ -14,3 +14,6 @@ vault.json
 *_restore.zip
 my-folio-*.zip
 *.tar.gz
+# Windows builds
+build/
+dist/

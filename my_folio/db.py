@@ -13,7 +13,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
-from .vault import write_private
+from .vault import swap_in, write_private
 
 MIGRATIONS = Path(__file__).parent / "migrations"
 
@@ -49,7 +49,11 @@ def make_engine(path, key):
     # No pool: a raw key makes opening cheap, and nothing keeps the file open
     # while a backup is being restored over it.
     return create_engine(
-        "sqlite://", module=sqlcipher, creator=lambda: connect(path, key), poolclass=NullPool
+        "sqlite://",
+        module=sqlcipher,
+        creator=lambda: connect(path, key),
+        poolclass=NullPool,
+        hide_parameters=True,  # no names or amounts in the log if something fails
     )
 
 
@@ -77,7 +81,7 @@ def upgrade(engine, path):
     journal = path.with_name(path.name + "-journal")
     if safe.exists():  # the power went part way through the last update
         journal.unlink(missing_ok=True)
-        os.replace(safe, path)
+        swap_in(safe, path)
     existed = path.exists()
     if existed:
         write_private(safe, path.read_bytes())
@@ -93,7 +97,7 @@ def upgrade(engine, path):
     except BaseException:
         journal.unlink(missing_ok=True)
         if existed:
-            os.replace(safe, path)
+            swap_in(safe, path)
         else:
             path.unlink(missing_ok=True)
         raise

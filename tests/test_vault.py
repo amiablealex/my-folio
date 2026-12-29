@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 
@@ -76,6 +77,7 @@ def test_nothing_secret_is_written_in_the_clear(people):
     assert database.opens(person.db_path, key)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="On Windows the profile folder itself is private")
 def test_files_are_private(people):
     person, key = people.create("Sam", GOOD)
     database.upgrade(database.make_engine(person.db_path, key), person.db_path)

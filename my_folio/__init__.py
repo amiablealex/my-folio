@@ -54,7 +54,8 @@ def create_app(**overrides):
     app.config.update(overrides)
     app.session_interface = CookieSessions()
     # Tailscale Serve sits in front and passes on the real address and HTTPS.
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    if not app.config["DESKTOP"]:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     csrf.init_app(app)
 
     clock = app.config.get("CLOCK", time.monotonic)
@@ -69,6 +70,7 @@ def create_app(**overrides):
     from .budget.routes import bp as budget_bp
     from .checkin.routes import bp as checkin_bp
     from .cli import register_cli
+    from .desktop.routes import bp as desktop_bp
     from .investments import fee_routes  # noqa: F401  adds the Fees page to the blueprint
     from .investments.routes import bp as investments_bp
     from .main.routes import bp as main_bp
@@ -92,6 +94,8 @@ def create_app(**overrides):
         settings_bp,
     ):
         app.register_blueprint(blueprint)
+    if app.config["DESKTOP"]:
+        app.register_blueprint(desktop_bp)
     register_cli(app)
 
     app.jinja_env.filters.update(
@@ -104,7 +108,9 @@ def create_app(**overrides):
         pc=lambda share: f"{round(share, 1):g}%",
         prev_month=lambda m: money.add_months(m, -1),
     )
-    app.jinja_env.globals.update(version=VERSION, demo=app.config["DEMO"])
+    app.jinja_env.globals.update(
+        version=VERSION, demo=app.config["DEMO"], desktop=app.config["DESKTOP"]
+    )
 
     @app.context_processor
     def nav():

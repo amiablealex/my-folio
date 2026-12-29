@@ -13,12 +13,28 @@
 | A flaw in the app being used to reach the rest of the Pi | The container runs as an ordinary user with a read-only filesystem and no extra privileges. |
 | A failed update or a mistake | A checked backup before every update and every restore. |
 
-The app makes no outgoing connections.
+On a Pi, the app makes no outgoing connections.
+
+## On Windows
+
+- The server answers only the my-folio window. Other programs, web pages and other
+  people signed in to the laptop are turned away, and nothing on the Wi-Fi can
+  reach it. It stops when the window closes.
+- Data and backups are in `%LOCALAPPDATA%\my-folio`, which OneDrive doesn't sync.
+- The window keeps nothing on the disk, and is set to go nowhere but my-folio.
+- **One outgoing connection:** when it opens, it asks GitHub for the latest version.
+  Nothing about you is sent, though GitHub sees your internet address, as any site
+  does. Turn it off in Settings, under Updates.
+- An update is installed only if it matches the checksum GitHub lists for it. That
+  protects the download, not the GitHub account: whoever controls the repository
+  controls the updates. Keep two-step sign-in on for that account.
+- The installer isn't signed, so Windows warns about it the first time.
+- Turn on **Device encryption** in Windows, under Privacy & security.
 
 ## Where that stops
 
-- **While you are signed in**, your key is in the Pi's memory. Anyone with root
-  on the Pi at that moment could read it. Keep the Pi updated and SSH on keys.
+- **While you are signed in**, your key is in the memory of the Pi or laptop. Anyone
+  with full control of it at that moment could read it. Keep the Pi updated and SSH on keys.
 - **Lose both the password and the recovery code** and the data is gone. That is
   the price of nobody else being able to open it.
 - **Old backups open with old passwords.** After a leaked password, change it and

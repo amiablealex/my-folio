@@ -14,6 +14,9 @@
 <label class="f"><span>{{ label }}</span><input class="in" name="{{ name }}" type="{{ type }}" value="{{ value }}" autocomplete="{{ autocomplete }}" required {{ extra|safe }}></label>
 {%- endmacro %}
 
+{# Beside every new password. #}
+{% macro keep_safe() %}<p class="tip">Save it in a password manager, or write it on paper and keep it somewhere safe. <b>Nobody can reset it for you.</b></p>{% endmacro %}
+
 {# A box that saves itself when it changes. The id keeps its place on refresh. #}
 {% macro save(id, url, value, label, cls="q", hint="", extra="") -%}
 <input class="in {{ cls }}" id="{{ id }}" data-save="{{ url }}" value="{{ value }}" placeholder="{{ hint }}" aria-label="{{ label }}" autocomplete="off" {{ extra|safe }}>

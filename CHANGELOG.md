@@ -1,5 +1,15 @@
 # Changes
 
+## 0.7.0
+
+- my-folio for Windows 11: installs without an administrator, opens in its own
+  window, and backs up, locks and stops when the window closes. Only that window
+  can reach it. See docs/windows.md.
+- On Windows, it offers new versions when it opens, and installs them itself.
+- Clearer advice on keeping passwords, recovery codes and backups safe, and when
+  a backup was last downloaded.
+- If something fails, names and amounts are left out of the log.
+
 ## 0.6.1
 
 - Renaming a charging plan now changes its name in the account list straight

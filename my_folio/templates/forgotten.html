@@ -3,10 +3,13 @@
 {% block main %}
 <form method="post" class="form">{{ ui.csrf() }}
 <h1>Forgotten password</h1>
+<p class="tip">Use the recovery code you wrote down or saved when you made your login. Without it, nobody can open your data.</p>
 {{ ui.field("Name", "name", value=form.get("name", ""), autocomplete="username") }}
 {{ ui.field("Recovery code", "code", value=form.get("code", ""), extra="autocapitalize=characters spellcheck=false") }}
 {{ ui.field("New password, at least %d characters"|format(min), "password", "password", autocomplete="new-password", extra="minlength=%d"|format(min)) }}
 {{ ui.field("New password again", "again", "password", autocomplete="new-password") }}
+{{ ui.keep_safe() }}
+<p class="tip">You'll get a new recovery code next.</p>
 <button class="btn go">Change password</button>
 </form>
 <a class="sc" href="{{ url_for('auth.sign_in') }}">Sign in</a>

@@ -1,0 +1,11 @@
+{% extends "door.html" %}
+{% block title %}Update · my-folio{% endblock %}
+{% block head %}{% if not desktop.failed %}<meta http-equiv="refresh" content="1">{% endif %}{% endblock %}
+{% block main %}
+{% if desktop.failed %}<h1>Update didn't finish</h1>
+<p>Nothing has changed. Check your internet connection and try again.</p>
+<div class="row"><form method="post">{{ ui.csrf() }}<button class="btn go">Try again</button></form><a class="btn" href="{{ url_for('main.home') }}">Not now</a></div>
+{% else %}<h1>Updating to {{ desktop.found.version }}</h1>
+<progress max="100" value="{{ desktop.percent or 0 }}">{{ desktop.percent or 0 }}%</progress>
+<p>my-folio will close, then open again by itself.</p>{% endif %}
+{% endblock %}

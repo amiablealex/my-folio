@@ -16,6 +16,7 @@ import os
 import secrets
 import shutil
 import threading
+import time
 import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
@@ -122,6 +123,18 @@ def check_name(name):
     return name
 
 
+def swap_in(new, path):
+    """Put a finished file in place of the old one. On Windows a virus scanner
+    can hold a file for a moment, so wait for it."""
+    for tries_left in reversed(range(40)):
+        try:
+            return os.replace(new, path)
+        except PermissionError:
+            if os.name != "nt" or not tries_left:
+                raise
+            time.sleep(0.05)
+
+
 def write_private(path, data):
     """Write a whole file or nothing, readable only by the app's user."""
     tmp = path.with_name(path.name + ".tmp")
@@ -130,7 +143,7 @@ def write_private(path, data):
         fh.write(data)
         fh.flush()
         os.fsync(fh.fileno())
-    os.replace(tmp, path)
+    swap_in(tmp, path)
 
 
 class Person:

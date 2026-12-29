@@ -95,7 +95,14 @@ def sam(browser):
 class Pages(Browser):
     """Sam, with shortcuts for the pages that save as you type."""
 
+    def __init__(self, app):
+        super().__init__(app)
+        self.looking = []
+
     def save(self, url, value="", ok=True, **more):
+        if url == "/undo":  # Windows won't replace a file that a test still has open
+            for s in self.looking:
+                s.close()
         r = self.c.post(url, data={"value": value, **more}, headers={"X-Requested-With": "fetch"})
         assert (r.status_code in (302, 303)) is ok, (r.status_code, r.text)
         return r
@@ -103,7 +110,9 @@ class Pages(Browser):
     def db(self):
         """A second connection to Sam's database, to look at what was saved."""
         person = self.app.people.all()[0]
-        return Session(database.make_engine(person.db_path, person.unlock(PASSWORD)))
+        s = Session(database.make_engine(person.db_path, person.unlock(PASSWORD)))
+        self.looking.append(s)
+        return s
 
     def book(self):
         return Book(self.db(), TODAY)

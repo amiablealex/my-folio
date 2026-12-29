@@ -1,0 +1,104 @@
+# Builds the Windows installer. A version tag, such as v0.7.0, also makes a
+# release with it. That starts as a pre-release, which nobody is offered as an
+# update until it is marked as the latest.
+name: Windows
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Check the tag matches version.py
+        id: version
+        run: |
+          $version = python -c "from my_folio.version import VERSION; print(VERSION)"
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "The tag is $env:GITHUB_REF_NAME but version.py says $version"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - run: pip install -r windows/requirements.txt -r requirements-dev.txt
+      - run: pytest -q
+
+      - name: Build the program
+        run: pyinstaller --noconfirm windows/my-folio.spec
+
+      - name: Build the installer
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DVersion=$env:VERSION" windows\installer.iss
+          if ($LASTEXITCODE) { throw "The installer didn't build" }
+
+      - name: Install it
+        run: |
+          $done = Start-Process dist\my-folio-setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+          if ($done.ExitCode) { throw "Setup ended with $($done.ExitCode)" }
+
+      - name: Test the installed program
+        timeout-minutes: 5
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\my-folio\my-folio.exe"
+          $outside = @{}
+          foreach ($kind in "server", "window") {
+            $run = Start-Process $app "--self-test $kind --report $kind.txt" -PassThru
+            $null = $run.Handle  # keeps the exit code readable
+            while (-not $run.HasExited) {
+              $ours = @{}
+              Get-Process my-folio, msedgewebview2 -ErrorAction SilentlyContinue | ForEach-Object { $ours[$_.Id] = $_.Name }
+              Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object {
+                $ours.ContainsKey([int]$_.OwningProcess) -and $_.RemoteAddress -notin "127.0.0.1", "::1", "0.0.0.0", "::"
+              } | ForEach-Object { $outside["$($ours[[int]$_.OwningProcess]) to $($_.RemoteAddress):$($_.RemotePort)"] = 1 }
+              Start-Sleep -Milliseconds 300
+            }
+            Get-Content "$kind.txt"
+            if ($run.ExitCode) { throw "The $kind test failed" }
+          }
+          if ($outside.Count) { $outside.Keys | ForEach-Object { "::warning::Connected outside: $_" } }
+          else { "No connections outside this computer" }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: my-folio-setup
+          path: dist/my-folio-setup.exe
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: my-folio-setup
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # This version's part of the changes list.
+          awk -v v="## ${GITHUB_REF_NAME#v}" '$0 == v {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          gh release create "$GITHUB_REF_NAME" my-folio-setup.exe --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md --prerelease --verify-tag
