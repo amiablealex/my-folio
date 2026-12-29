@@ -2,7 +2,7 @@
 {% block title %}All months · my-folio{% endblock %}
 {% block main %}
 <div class="wrap">
-<div class="row btw"><div class="row nw">{{ ui.step(before and url_for('checkin.grid', year=before), True, "Previous year") }}<h1 class="b n">{{ name }}</h1>{{ ui.step(after and url_for('checkin.grid', year=after), False, "Next year") }}</div>
+<div class="row btw ck"><div class="row nw">{{ ui.step(before and url_for('checkin.grid', year=before), True, "Previous year") }}<h1 class="b n">{{ name }}</h1>{{ ui.step(after and url_for('checkin.grid', year=after), False, "Next year") }}</div>
 <div class="row"><div class="seg" role="group" aria-label="View"><a href="{{ url_for('checkin.latest') }}">Month</a><span class="on" aria-current="true">All months</span></div>{{ ui.eye() }}</div></div>
 {{ ui.repeat_question(repeat) }}
 <section class="card"><div class="scroll"><table class="t stk"><thead><tr><th scope="col">Account</th>{% for m in months %}<th scope="col"><a href="{{ url_for('checkin.page', month=m.month) }}">{{ (m.month|short_month)[:3] }}</a></th>{% endfor %}</tr></thead>

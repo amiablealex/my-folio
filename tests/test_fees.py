@@ -112,6 +112,37 @@ def test_fees_for_each_account(pages, invest):
     assert "£221" in pages.get("/investments").text
 
 
+def test_fees_for_each_fund(pages, invest):
+    a, _ = pages.account("One", ISA)
+    small = invest.holding(a, "Small fund", "10000")
+    big = invest.holding(a, "Big fund", "30000")
+    cash = invest.holding(a, "Spare cash", "500")
+    invest.set(cash, "kind", "Cash")
+    invest.set(small, "fee", "1")
+    invest.set(big, "fee", "0.1")
+    plan_on(pages, a, "hl")
+    pages.save(f"/investments/account/{a}/dealing", "60")
+    book = pages.book()
+    month, held = current(book)
+    worked_out = Fees(book, month, held, held)
+    row = worked_out.rows[0]
+    assert [(p["h"].id, p["platform"], p["funds"], p["total"]) for p in row["parts"]] == [
+        (small, 3500, 10000, 13500),
+        (big, 10500, 3000, 13500),
+    ]
+    invest.set(big, "fee", "0.2")
+    book = pages.book()
+    out = Fees(book, month, held := current(book)[1], held)
+    costs = out.dearest()
+    assert [p["total"] for p in costs] == [16500, 13500, 6000]
+    assert sum(p["total"] for p in costs) == out.summary()["total"]
+    page = pages.get("/investments/fees").text
+    assert page.index("Small fund") < page.index("Big fund") and "£165" in page
+    page = pages.get("/investments/fees?by=fund").text
+    assert page.index("Big fund") < page.index("Small fund") < page.index(">Dealing <")
+    assert "Spare cash" not in page
+
+
 def test_one_charge_across_accounts(pages, invest):
     a, _ = pages.account("One", ISA)
     b, _ = pages.account("Two", "SIPP")

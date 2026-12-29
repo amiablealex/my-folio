@@ -1,7 +1,7 @@
 {% import "_ui.html" as ui with context %}
 {# The heading shared by the three budget pages. #}
 {% macro head(view, year, before, after) %}
-<div class="row btw"><div class="row"><h1>Budget</h1><div class="seg" role="group" aria-label="View">{% for key, name in (("page", "Monthly"), ("pots", "Bank pots"), ("renewals", "Renewals")) %}<a href="{{ url_for('budget.' ~ key, year=year) }}"{% if key == view %} class="on" aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</div></div>
+<div class="row btw pg"><div class="row"><h1>Budget</h1><div class="seg" role="group" aria-label="View">{% for key, name in (("page", "Monthly"), ("pots", "Bank pots"), ("renewals", "Renewals")) %}<a href="{{ url_for('budget.' ~ key, year=year) }}"{% if key == view %} class="on" aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</div></div>
 <div class="row nw">{{ ui.step(before and url_for("budget." ~ view, year=before), True, "Previous year") }}<span class="b n">{{ year|year_name }}</span>{{ ui.step(after and url_for("budget." ~ view, year=after), False, "Next year") }}{{ ui.eye() }}</div></div>
 {% endmacro %}
 

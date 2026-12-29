@@ -1,5 +1,14 @@
 # Changes
 
+## 0.9.0
+
+- Fees now lists every fund inside its account, with its own charge and its share
+  of the platform's. "Biggest first" puts every cost in one list.
+- A new layout for phones: smaller text, tighter rows, tabs across the top, the
+  month and Finish always in view on the check-in, and lists in Setup that start
+  folded. Laptops look the same as before.
+- Fixed: amounts in boxes had turned bold and moved out of line in 0.8.0.
+
 ## 0.8.0
 
 - A short guide: three first steps that tick themselves off, and one line on what

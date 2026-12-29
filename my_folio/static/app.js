@@ -192,6 +192,9 @@ document.addEventListener("click", (e) => {
     $(uncovered ? "[data-figure]" : "[data-cover]", row).focus();
   } else if ((hit = on("[data-menu]"))) {
     hit.setAttribute("aria-expanded", $(".nav").classList.toggle("open"));
+  } else if ($(".nav.open") && !on(".nav")) { // a tap elsewhere closes the menu
+    $(".nav").classList.remove("open");
+    $("[data-menu]").setAttribute("aria-expanded", false);
   } else if (on("[data-hide]")) {
     const hidden = root.classList.toggle("priv");
     try { localStorage.setItem("hide", hidden ? "1" : "0"); } catch (err) {}
@@ -199,9 +202,14 @@ document.addEventListener("click", (e) => {
   }
 });
 
-// On a phone the account list and the filters start folded.
-const acc = $(".acc");
-if (acc && matchMedia("(max-width: 720px)").matches) acc.open = false;
+// On a phone the account list, the filters and the lists in Setup start folded.
+const phone = matchMedia("(max-width: 720px)").matches;
+$$(".acc, .fold").forEach((d) => {
+  const wanted = !!location.hash && d.closest("section")?.id === location.hash.slice(1);
+  if (phone) d.open = wanted;
+  if (wanted) d.scrollIntoView();
+});
+if (!phone) $$(".fold > summary").forEach((s) => (s.tabIndex = -1));
 dress();
 
 // ── Small helpers ───────────────────────────────────────────────────────

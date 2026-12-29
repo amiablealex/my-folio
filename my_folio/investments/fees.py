@@ -112,8 +112,11 @@ class Fees:
             row = accounts.setdefault(
                 h.account_id,
                 {"account": h.account, "value": 0, "platform": 0, "funds": 0,
-                 "dealing": h.account.dealing or 0, "limited": h.account_id in self.limited},
+                 "dealing": h.account.dealing or 0, "limited": h.account_id in self.limited,
+                 "parts": []},
             )  # fmt: skip
+            if h.kind not in UNCHARGED:
+                row["parts"].append(self.part(h))
             row["value"] += self.value[h.id]
             row["platform"] += self.platform[h.id]
             row["funds"] += self.own(h)
@@ -128,13 +131,21 @@ class Fees:
         out["total"] = out["platform"] + out["funds"] + out["dealing"]
         return {**out, "rate": rate(out["total"], out["value"]), "rows": rows}
 
-    def holdings(self):
-        """Holdings that could have a charge of their own."""
-        return [
-            {"h": h, "value": self.value[h.id], "cost": self.own(h)}
-            for h in self.shown
-            if h.kind not in UNCHARGED
+    def part(self, h):
+        """What one holding costs: its own charge and its share of the platform's."""
+        value, charge, own = self.value[h.id], self.platform[h.id], self.own(h)
+        return {"h": h, "value": value, "platform": charge, "funds": own,
+                "total": charge + own, "rate": rate(charge + own, value)}  # fmt: skip
+
+    def dearest(self):
+        """Every cost in one list, the biggest first. Adds up to the total."""
+        parts = [p for row in self.rows for p in row["parts"]]
+        dealing = [
+            {"account": row["account"], "total": row["dealing"]}
+            for row in self.rows
+            if row["dealing"]
         ]
+        return sorted(parts + dealing, key=lambda p: -p["total"])
 
 
 def rate(cost, value):

@@ -17,6 +17,7 @@ from .sums import current
 @bp.get("/fees")
 def fees():
     book = Book(db())
+    by = "fund" if request.args.get("by") == "fund" else None
     month, held = current(book)
     held = [h for h in held if book.held(h, month)]
     shown, filters = _filters(held)
@@ -30,7 +31,8 @@ def fees():
         value=sum(book.value(h, month) for h in shown),
         filters=filters,
         fees=worked_out.summary(),
-        funds=worked_out.holdings(),
+        by=by,
+        parts=worked_out.dearest() if by else None,
         plans=plans,
         presets={k: p[0] for k, p in PRESETS.items() if p[0] not in names or k == "own"},
         used={a.fee_plan_id for a in book.accounts},

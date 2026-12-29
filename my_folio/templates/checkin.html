@@ -2,7 +2,7 @@
 {% block title %}Check-in, {{ month|long_month }} · my-folio{% endblock %}
 {% block main %}
 <div class="wrap">
-<div class="row btw">
+<div class="row btw ck">
 <div class="row"><div class="row nw">{{ ui.step(before and url_for('checkin.page', month=before), True, "Previous month") }}<h1 class="mo">{{ month|long_month }}</h1>{{ ui.step(after and url_for('checkin.page', month=after), False, "Next month") }}</div>
 <span class="row nw base" id="total" data-part>{{ ui.covered(total, "mid") }}{% if change is not none %}<span class="soft">{{ ui.amount(change, True) }}</span>{% endif %}</span></div>
 <div class="row"><div class="seg" role="group" aria-label="View"><span class="on" aria-current="true">Month</span><a href="{{ url_for('checkin.grid') }}">All months</a></div>{{ ui.eye() }}

@@ -1,3 +1,7 @@
+## 0.9.0
+
+- Fees for each fund, and a better layout on phones.
+
 ## 0.8.0
 
 - First version for Home Assistant.
