@@ -1,57 +1,82 @@
-from datetime import date
+import re
 
 import pytest
-from conftest import PASSWORD
-from sqlalchemy.orm import Session
+from sqlalchemy import select
 
-from my_folio import db as database
 from my_folio.demo import fill
 from my_folio.main.routes import chart
-from my_folio.models import Account, AccountType, Balance, Checkin, Provider
-from my_folio.money import net_worth, pounds
+from my_folio.models import Label
+from my_folio.money import pounds
 
 
-@pytest.fixture
-def session(sam, app):
-    person = app.people.all()[0]
-    with Session(database.make_engine(person.db_path, person.unlock(PASSWORD))) as s:
-        yield s
+def test_someone_new_is_shown_where_to_start(pages):
+    assert "Add accounts" in pages.get("/").text
+    pages.account("Everyday")
+    assert "Finish a check-in" in pages.get("/").text
 
 
-def test_unfinished_months_stay_off_the_page(sam, session):
-    session.add(
-        Account(
-            name="Everyday",
-            provider=Provider(name="Oakbank"),
-            share_bp=5000,
-            type=AccountType(name="Current"),
-        )
-    )
-    session.add_all([Checkin(month="2026-04", finished=True), Checkin(month="2026-05")])
-    session.flush()
-    session.add_all(
-        [
-            Balance(month="2026-04", account_id=1, pence=200000),
-            Balance(month="2026-05", account_id=1, pence=888800),
-        ]
-    )
-    session.commit()
-    page = sam.get("/").text
+def test_unfinished_months_stay_off_the_page(pages):
+    _, h = pages.account("Everyday", share="50")
+    pages.balance("2026-04", h, "2000")
+    pages.finish("2026-04")
+    pages.balance("2026-05", h, "8888")
+    page = pages.get("/").text
     assert "April 2026" in page and "£1,000" in page
     assert "£4,444" not in page and "May 2026" not in page
 
 
-def test_page_total_matches_the_accounts(sam, session):
-    fill(session, date(2026, 12, 29))
-    page = sam.get("/?month=2026-06").text
-    rows = [
-        (b.month, b.pence, session.get(Account, b.account_id).share_bp)
-        for b in session.query(Balance).filter_by(month="2026-06")
-    ]
-    assert len(rows) == 9
-    assert 'Net worth, <span id="nw-month">June 2026' in page
-    assert pounds(net_worth(rows)["2026-06"]) in page
-    assert "since May 2026" in page
+def test_debts_come_off_and_shares_are_halved(pages):
+    _, home = pages.account("Flat", "Property", share="50")
+    _, debt = pages.account("Flat mortgage", "Mortgage", share="50")
+    pages.balance("2026-11", home, "300000")
+    pages.balance("2026-11", debt, "180000.01")
+    pages.finish("2026-11")
+    assert pages.book().total("2026-11") == 15000000 - 9000001
+    assert "£60,000" in pages.get("/").text
+
+
+def test_every_split_adds_up_to_the_total(pages):
+    with pages.db() as s:
+        fill(s)
+    book = pages.book()
+    total = book.total("2026-06")
+    for by in ("strategy", "class", "type", "provider", "tax"):
+        page = pages.get(f"/?month=2026-06&by={by}").text
+        assert f'data-tip="Jun 2026  {pounds(total)}"' in page
+        card = page[page.index("Where it sits") :]
+        values = [
+            int(v.replace("−", "-").replace("£", "").replace(",", ""))
+            for v in re.findall(r'class="v">([^<]+)<', card)
+        ]
+        assert abs(sum(values) - total / 100) <= len(values), by
+
+
+def test_unticked_accounts_leave_the_figures(pages):
+    a, one = pages.account("Everyday")
+    _, two = pages.account("Saver", "Easy-access savings")
+    pages.balance("2026-11", one, "100")
+    pages.balance("2026-11", two, "250")
+    pages.finish("2026-11")
+    pages.save("/count", "0", account=a)
+    page = pages.get("/").text
+    assert "1 of 2 accounts" in page
+    assert 'data-tip="Nov 2026  £250"' in page
+    pages.save("/count", "1", account=a)
+    assert 'data-tip="Nov 2026  £350"' in pages.get("/").text
+
+
+def test_strategy_keeps_its_own_order(pages):
+    names = ["1. Security", "Operational"]
+    for name, value in zip(names, ("900", "5"), strict=True):
+        account, h = pages.account(name + " account")
+        pages.balance("2026-11", h, value)
+        with pages.db() as s:
+            label = s.scalars(select(Label).where(Label.name == name)).first()
+            pages.save(f"/strategy/{label.strategy_id}/place/account/{account}", str(label.id))
+    pages.finish("2026-11")
+    card = pages.get("/").text.split("Where it sits")[1]
+    assert card.index("Operational") < card.index("1. Security")
+    assert "Stops a bad month becoming debt" in card
 
 
 def test_chart_years_and_gaps():
@@ -72,5 +97,6 @@ def test_one_month_only():
     assert c["points"][0]["x"] == 0 and c["before"] is None
 
 
-def test_someone_new_sees_an_empty_page(sam):
-    assert "No accounts yet" in sam.get("/").text
+@pytest.mark.parametrize("url", ["/check-in/2027-01", "/check-in/1999-12", "/check-in/2026-13"])
+def test_months_that_cannot_be_opened(pages, url):
+    assert pages.get(url).status_code == 404

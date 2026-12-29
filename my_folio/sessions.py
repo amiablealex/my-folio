@@ -11,7 +11,7 @@ import time
 
 from sqlalchemy.orm import Session
 
-from . import backups
+from . import backups, defaults
 from . import db as database
 from .models import Setting
 
@@ -32,9 +32,12 @@ class Vault:
         # through a backup or restore.
         self.lock = threading.RLock()
         self.lock_minutes = LOCK_DEFAULT
+        self.undo = None  # see web.undoable
+        self.repeat = None  # a correction that may apply to the next month too
 
     def load_settings(self):
         with Session(self.engine) as s:
+            defaults.ensure(s)
             row = s.get(Setting, "lock_minutes")
             self.lock_minutes = int(row.value) if row else LOCK_DEFAULT
 
@@ -118,7 +121,7 @@ class SignIns:
             except Exception:
                 # Never stop someone signing out, but do leave a trace.
                 log.exception("Automatic backup failed")
-            vault.key = vault.engine = None
+            vault.key = vault.engine = vault.undo = vault.repeat = None
 
     def sweep(self):
         with self._lock:

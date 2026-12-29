@@ -33,14 +33,35 @@ class Provider(Base):
     name: Mapped[str] = mapped_column(unique=True)
 
 
+class TaxStatus(Base):
+    __tablename__ = "tax_statuses"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+    position: Mapped[int] = mapped_column(default=0)
+
+
+class AssetClass(Base):
+    __tablename__ = "asset_classes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+    position: Mapped[int] = mapped_column(default=0)
+
+
 class AccountType(Base):
-    """For example Stocks & Shares ISA. Tax treatment is set once, here."""
+    """For example Stocks and shares ISA. What is true of every account of a
+    type is set once, here."""
 
     __tablename__ = "account_types"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(unique=True)
-    tax: Mapped[str] = mapped_column(default="Taxable")
+    class_id: Mapped[int] = mapped_column(ForeignKey("asset_classes.id"))
+    tax_id: Mapped[int] = mapped_column(ForeignKey("tax_statuses.id"))
+    has_holdings: Mapped[bool] = mapped_column(default=False)
+    owed: Mapped[bool] = mapped_column(default=False)  # a debt: taken off the total
     position: Mapped[int] = mapped_column(default=0)
+
+    asset_class: Mapped[AssetClass] = relationship()
+    tax: Mapped[TaxStatus] = relationship()
 
 
 class Account(Base):
@@ -51,10 +72,41 @@ class Account(Base):
     provider_id: Mapped[int] = mapped_column(ForeignKey("providers.id"))
     type_id: Mapped[int] = mapped_column(ForeignKey("account_types.id"))
     share_bp: Mapped[int] = mapped_column(default=10000)  # my share: 5000 = 50%
+    counted: Mapped[bool] = mapped_column(default=True)  # ticked on the net worth page
     position: Mapped[int] = mapped_column(default=0)
 
     provider: Mapped[Provider] = relationship()
     type: Mapped[AccountType] = relationship()
+    holdings: Mapped[list["Holding"]] = relationship(
+        back_populates="account",
+        order_by="Holding.position, Holding.id",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class Holding(Base):
+    """What a balance is recorded against. A plain account has exactly one,
+    kept under the account's name. An investment account has any number.
+
+    From sold_month on it is gone, but the months before keep their figures.
+    With a unit, such as ETH, its amount is a quantity rather than pounds.
+    """
+
+    __tablename__ = "holdings"
+    __table_args__ = (
+        CheckConstraint(f"sold_month IS NULL OR sold_month {MONTH}", name="sold_month"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"))
+    name: Mapped[str]
+    class_id: Mapped[int | None] = mapped_column(ForeignKey("asset_classes.id"))
+    unit: Mapped[str] = mapped_column(default="")
+    sold_month: Mapped[str | None]
+    position: Mapped[int] = mapped_column(default=0)
+
+    account: Mapped[Account] = relationship(back_populates="holdings")
+    own_class: Mapped[AssetClass | None] = relationship()
 
 
 class Checkin(Base):
@@ -67,9 +119,82 @@ class Checkin(Base):
 
 
 class Balance(Base):
-    """The full balance as the provider shows it, before my share is taken."""
+    """The full balance as the provider shows it, before my share is taken.
+
+    Whole pence, or hundred-millionths of a unit for a holding with a unit.
+    """
 
     __tablename__ = "balances"
     month: Mapped[str] = mapped_column(ForeignKey("checkins.month"), primary_key=True)
-    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    holding_id: Mapped[int] = mapped_column(
+        ForeignKey("holdings.id", ondelete="CASCADE"), primary_key=True
+    )
+    amount: Mapped[int]
+
+
+class Price(Base):
+    """What one unit was worth that month."""
+
+    __tablename__ = "prices"
+    month: Mapped[str] = mapped_column(ForeignKey("checkins.month"), primary_key=True)
+    unit: Mapped[str] = mapped_column(primary_key=True)
     pence: Mapped[int]
+
+
+class Correction(Base):
+    """A change made to a month that was already finished."""
+
+    __tablename__ = "corrections"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    made: Mapped[str]  # date, "2026-12-29"
+    what: Mapped[str]
+    month: Mapped[str]
+    old: Mapped[str]
+    new: Mapped[str]
+
+
+class Strategy(Base):
+    __tablename__ = "strategies"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    labels: Mapped[list["Label"]] = relationship(
+        order_by="Label.position, Label.id", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class Label(Base):
+    """What a pot of money is for, such as Security or Freedom."""
+
+    __tablename__ = "labels"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    strategy_id: Mapped[int] = mapped_column(ForeignKey("strategies.id", ondelete="CASCADE"))
+    name: Mapped[str]
+    description: Mapped[str] = mapped_column(default="")
+    timeframe: Mapped[str] = mapped_column(default="")
+    rule: Mapped[str] = mapped_column(default="")
+    target: Mapped[int | None]  # pence
+    position: Mapped[int] = mapped_column(default=0)
+
+
+class AccountLabel(Base):
+    __tablename__ = "account_labels"
+    strategy_id: Mapped[int] = mapped_column(
+        ForeignKey("strategies.id", ondelete="CASCADE"), primary_key=True
+    )
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    label_id: Mapped[int] = mapped_column(ForeignKey("labels.id", ondelete="CASCADE"))
+
+
+class HoldingLabel(Base):
+    """Only for a holding whose label differs from its account's."""
+
+    __tablename__ = "holding_labels"
+    strategy_id: Mapped[int] = mapped_column(
+        ForeignKey("strategies.id", ondelete="CASCADE"), primary_key=True
+    )
+    holding_id: Mapped[int] = mapped_column(
+        ForeignKey("holdings.id", ondelete="CASCADE"), primary_key=True
+    )
+    label_id: Mapped[int] = mapped_column(ForeignKey("labels.id", ondelete="CASCADE"))

@@ -3,6 +3,7 @@ from datetime import date
 import pytest
 
 from my_folio import money
+from my_folio.problem import Problem
 
 
 @pytest.mark.parametrize(
@@ -25,6 +26,76 @@ def test_pounds(pence, sign, text):
 
 
 @pytest.mark.parametrize(
+    "typed,pence",
+    [
+        ("1200", 120000),
+        ("£1,200.50", 120050),
+        (" 1200 + 350 ", 155000),
+        ("1200+350-50.25", 149975),
+        ("-50", -5000),
+        ("−50", -5000),
+        (".5", 50),
+        ("5.", 500),
+        ("0", 0),
+        ("0.005", 1),
+        ("1.004", 100),
+    ],
+)
+def test_what_can_be_typed(typed, pence):
+    assert money.parse(typed) == pence
+
+
+@pytest.mark.parametrize(
+    "typed",
+    ["", None, "abc", "1.2.3", "1200*2", "1e9", "5+", "--5", "٣", "9" * 20, "1+" * 60 + "1"],
+)
+def test_what_cannot_be_typed(typed):
+    with pytest.raises(Problem):
+        money.parse(typed)
+
+
+def test_quantities_keep_eight_places():
+    q = money.parse("0.42000001", money.UNIT_PLACES)
+    assert q == 42000001
+    assert money.box(q, 8) == "0.42000001"
+    assert money.box(150000000, 8) == "1.5"
+    assert money.times(q, 230000) == 96600
+    assert money.times(-150000000, 333) == -500  # 4.995 rounds up
+    assert money.times(0, 333) == 0
+
+
+@pytest.mark.parametrize(
+    "pence,text",
+    [
+        (None, ""),
+        (0, "0"),
+        (120000, "1,200"),
+        (120050, "1,200.50"),
+        (-5, "-0.05"),
+    ],
+)
+def test_box_reads_back_the_same(pence, text):
+    assert money.box(pence) == text
+    if pence is not None:
+        assert money.parse(text) == pence
+
+
+@pytest.mark.parametrize(
+    "new,before,odd",
+    [
+        (30001, 10001, False),
+        (31000, 10001, True),
+        (3333, 10001, True),
+        (3334, 10001, False),
+        (0, 50000, False),
+        (90000, 9000, False),
+    ],
+)
+def test_figures_that_look_wrong(new, before, odd):
+    assert money.looks_wrong(new, before) is odd
+
+
+@pytest.mark.parametrize(
     "pence,bp,mine",
     [
         (10000, 10000, 10000),
@@ -38,24 +109,8 @@ def test_my_share(pence, bp, mine):
     assert money.my_share(pence, bp) == mine
 
 
-def test_net_worth_adds_shares_and_takes_off_debts():
-    rows = [("2026-05", 100000, 10000), ("2026-04", 200000, 5000), ("2026-04", -30000, 5000)]
-    assert money.net_worth(rows) == {"2026-04": 85000, "2026-05": 100000}
-    assert list(money.net_worth(rows)) == ["2026-04", "2026-05"]
-
-
-def test_groups_match_the_total():
-    rows = [("ISA", 101, 5000), ("ISA", 101, 5000), ("Loan", -300, 10000), ("Cash", 50, 10000)]
-    totals = money.group(rows)
-    assert totals == [("ISA", 102), ("Cash", 50), ("Loan", -300)]
-    assert (
-        sum(v for _, v in totals)
-        == money.net_worth([("2026-04", p, b) for _, p, b in rows])["2026-04"]
-    )
-    assert money.shares(totals) == [67, 33, -197]
-
-
-def test_shares_when_nothing_is_owned():
+def test_percentages_ignore_debts():
+    assert money.shares([("ISA", 102), ("Cash", 50), ("Loan", -300)])[:2] == [67, 33]
     assert money.shares([("Loan", -5)]) == [0]
 
 

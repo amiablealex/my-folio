@@ -20,13 +20,16 @@
 <div class="side">
 <div class="brand">my-folio{% if demo %} <span class="demo">Demo</span>{% endif %}</div>
 <nav class="nav" aria-label="Main">
-{% macro tab(endpoint, name, icon) %}<a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>{{ name }}</a>{% endmacro %}
+{% macro tab(endpoint, name, icon) %}<a href="{{ url_for(endpoint) }}"{% if request.blueprint == endpoint.split(".")[0] %} class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>{{ name }}{% if due and endpoint == "checkin.latest" %}<span class="tag" title="Not finished yet">{{ due }}</span>{% endif %}</a>{% endmacro %}
 {{ tab("main.home", "Net worth", "M3 17l6-6 4 4 8-9M15 6h6v6") }}
+{{ tab("checkin.latest", "Check-in", "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4") }}
+{{ tab("strategy.page", "Strategy", "M6 21V4h11l-2 4 2 4H6") }}
+{{ tab("setup.page", "Setup", "M4 11h16v9H4zM2 11l10-7 10 7M9 15h6") }}
 {{ tab("settings.page", "Settings", "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5") }}
 </nav>
 <form class="usr" id="sign-out" method="post" action="{{ url_for('auth.sign_out') }}">{{ ui.csrf() }}<span class="b el">{{ g.person.name }}</span><button>Sign out</button></form>
 </div>
-<main>{% block main %}{% endblock %}</main>
+<main id="main">{% block main %}{% endblock %}</main>
 {% include "_messages.html" %}
 </body>
 {% endblock %}

@@ -3,8 +3,33 @@
 <span class="n amt {{ cls }}"><span class="v">{{ pence|pounds(sign) }}</span><span class="m" aria-hidden="true">£•••</span></span>
 {%- endmacro %}
 
+{# Any other text with a figure in it. #}
+{% macro private(text, cls="") -%}
+<span class="n amt {{ cls }}"><span class="v">{{ text }}</span><span class="m" aria-hidden="true">•••</span></span>
+{%- endmacro %}
+
 {% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
 
 {% macro field(label, name, type="text", value="", autocomplete="off", extra="") -%}
 <label class="f"><span>{{ label }}</span><input class="in" name="{{ name }}" type="{{ type }}" value="{{ value }}" autocomplete="{{ autocomplete }}" required {{ extra|safe }}></label>
 {%- endmacro %}
+
+{# A box that saves itself when it changes. The id keeps its place on refresh. #}
+{% macro save(id, url, value, label, cls="q", hint="", extra="") -%}
+<input class="in {{ cls }}" id="{{ id }}" data-save="{{ url }}" value="{{ value }}" placeholder="{{ hint }}" aria-label="{{ label }}" autocomplete="off" {{ extra|safe }}>
+{%- endmacro %}
+
+{# Net worth, covered until it's clicked. #}
+{% macro covered(pence, size="big") -%}
+<button class="cv {{ size }}" type="button" data-cover aria-label="Show net worth">Show</button><button class="cs {{ size }}" type="button" data-figure title="Hide" hidden>{{ amount(pence) }}</button>
+{%- endmacro %}
+
+{% macro go(url, text) %}<a class="sc" href="{{ url }}">{{ text }} <span aria-hidden="true">›</span></a>{% endmacro %}
+
+{% macro step(url, back, label) %}{% if url %}<a class="btn" data-swap href="{{ url }}" aria-label="{{ label }}">{{ "←" if back else "→" }}</a>{% else %}<span class="btn off" aria-hidden="true">{{ "←" if back else "→" }}</span>{% endif %}{% endmacro %}
+
+{% macro eye() %}<button class="btn ey" type="button" data-hide aria-pressed="false" aria-label="Hide amounts" title="Hide amounts"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="open" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z"/><path class="shut" d="M3 3l18 18M10 5.3A10 10 0 0112 5c6 0 10 7 10 7a18 18 0 01-3 3.7M6.5 6.5A17 17 0 002 12s4 7 10 7a10 10 0 005-1.5"/></svg></button>{% endmacro %}
+
+{% macro repeat_question(q) %}<div id="repeat" data-part>{% if q %}<div class="card ask" role="status"><span>{{ q.name }} was also {{ private(q.old) }} in {{ q.month|long_month }}</span><button class="btn go" data-post="{{ url_for('checkin.repeat') }}" value="yes">Change both</button><button class="btn" data-post="{{ url_for('checkin.repeat') }}" value="no">Leave it</button></div>{% endif %}</div>{% endmacro %}
+
+{% macro correction_list(rows) %}<div id="corrections" data-part>{% if rows %}<details id="corrections-list"><summary class="soft">Corrections</summary><div class="fixes">{% for c in rows %}<span class="s">{{ c.made }}&ensp;{{ c.what }}, {{ c.month|long_month }}: {{ private(c.old) }} → {{ private(c.new) }}</span>{% endfor %}</div></details>{% endif %}</div>{% endmacro %}

@@ -71,9 +71,11 @@ def test_download_then_start_again_on_a_new_server(sam, app, tmp_path, make_app)
     new.people = type(new.people)(tmp_path / "elsewhere", 2**12)
     b = Browser(new)
     form = {"how": "restore", "password": "wrong wrong wrong"}
-    r = b.post("/setup", form | {"file": (io.BytesIO(saved), "b.zip")})
+    r = b.post("/new-login", form | {"file": (io.BytesIO(saved), "b.zip")})
     assert "doesn&#39;t open this backup" in r.text and not new.people.any()
-    b.post("/setup", {"how": "restore", "password": PASSWORD, "file": (io.BytesIO(saved), "b.zip")})
+    b.post(
+        "/new-login", {"how": "restore", "password": PASSWORD, "file": (io.BytesIO(saved), "b.zip")}
+    )
     assert b.signed_in()
     assert providers(new) == ["Oakbank"]
 
@@ -83,7 +85,7 @@ def test_restoring_a_login_that_exists_is_refused(sam, app):
     invite = code_in(sam.post("/settings/invite"))
     raw = files(app)[0].path.read_bytes()
     r = Browser(app).post(
-        "/setup",
+        "/new-login",
         {
             "how": "restore",
             "invite": invite,

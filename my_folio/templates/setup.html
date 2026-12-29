@@ -1,25 +1,44 @@
-{% extends "door.html" %}
-{% block title %}New login · my-folio{% endblock %}
+{% extends "base.html" %}
+{% block title %}Setup · my-folio{% endblock %}
 {% block main %}
-{% set restoring = form.get("how") == "restore" or (not form and request.args.get("how") == "restore") %}
-<h1>{{ "Restore from a backup" if restoring else "New login" }}</h1>
-{% if restoring %}
-<form method="post" enctype="multipart/form-data" class="form">{{ ui.csrf() }}<input type="hidden" name="how" value="restore">
-{% if not first %}{{ ui.field("Invite code", "invite", value=form.get("invite", ""), extra="autocapitalize=characters") }}{% endif %}
-<label class="f"><span>Backup file</span><input class="in" type="file" name="file" accept=".zip" required></label>
-{{ ui.field("Password when it was made", "password", "password", autocomplete="current-password") }}
-<button class="btn go">Restore</button>
-</form>
-<a class="sc" href="{{ url_for('auth.setup') }}">New login instead</a>
-{% else %}
-<form method="post" class="form">{{ ui.csrf() }}
-{% if not first %}{{ ui.field("Invite code", "invite", value=form.get("invite", ""), extra="autocapitalize=characters") }}{% endif %}
-{{ ui.field("Name", "name", value=form.get("name", ""), autocomplete="username", extra="maxlength=30") }}
-{{ ui.field("Password, at least %d characters"|format(min), "password", "password", autocomplete="new-password", extra="minlength=%d"|format(min)) }}
-{{ ui.field("Password again", "again", "password", autocomplete="new-password") }}
-<button class="btn go">Create</button>
-</form>
-<a class="sc" href="{{ url_for('auth.setup', how='restore') }}">Restore from a backup</a>
-{% endif %}
-{% if not first %}<a class="sc" href="{{ url_for('auth.sign_in') }}">Sign in</a>{% endif %}
+{% macro options(rows, chosen) %}{% for o in rows %}<option value="{{ o.id }}"{% if o.id == chosen %} selected{% endif %}>{{ o.name }}</option>{% endfor %}{% endmacro %}
+<div class="wrap">
+<h1>Setup</h1>
+<datalist id="providers">{% for p in providers %}<option value="{{ p.name }}">{% endfor %}</datalist>
+<section class="card">
+<div class="row nw base"><h2>Accounts</h2>{{ ui.go(url_for('checkin.latest'), "Check-in") }}{{ ui.go(url_for('strategy.page'), "Strategy") }}</div>
+<form class="add" data-form="{{ url_for('setup.add_account') }}">
+<input class="in" id="new-name" name="name" placeholder="New account" aria-label="Name of new account" maxlength="60" autocomplete="off" required>
+<input class="in" name="provider" placeholder="Provider" aria-label="Provider" list="providers" maxlength="60" autocomplete="off" required>
+<select class="in" name="type" aria-label="Account type">{{ options(types, 0) }}</select>
+<button class="btn go">Add</button></form>
+{% if accounts %}<div class="scroll"><table class="t setup"><thead><tr><th scope="col">Name</th><th scope="col" class="l">Provider</th><th scope="col" class="l">Account type</th><th scope="col">My share %</th><th scope="col"><span class="vh">Actions</span></th></tr></thead><tbody>
+{% for a in accounts %}{% set many = shows_holdings(a) %}
+<tr><td>{{ ui.save("name-%d"|format(a.id), url_for("setup.edit_account", account_id=a.id, field="name"), a.name, "Account name", cls="q p0") }}</td>
+<td>{{ ui.save("provider-%d"|format(a.id), url_for("setup.edit_account", account_id=a.id, field="provider"), a.provider.name, a.name ~ " provider", extra='list="providers"') }}</td>
+<td><div class="row nw"><select class="in q" id="type-{{ a.id }}" data-save="{{ url_for('setup.edit_account', account_id=a.id, field='type') }}" data-whole aria-label="{{ a.name }} type">{{ options(types, a.type_id) }}</select>{% if many %}{% set live = a.holdings|rejectattr("sold_month")|list|length %}<a class="sc" data-swap href="{{ url_for('setup.page', open=None if opened == a.id else a.id) }}" aria-expanded="{{ 'true' if opened == a.id else 'false' }}">{{ live }} holding{{ "s" if live != 1 }} <span aria-hidden="true">{{ "▾" if opened == a.id else "▸" }}</span></a>{% endif %}</div></td>
+<td data-l="My share %">{{ ui.save("share-%d"|format(a.id), url_for("setup.edit_account", account_id=a.id, field="share"), a.share_bp|box, a.name ~ " my share %", cls="q num w62", extra='inputmode="decimal"') }}</td>
+<td><div class="row nw end">{% if not loop.first %}<button class="btn x" type="button" data-post="{{ url_for('setup.move_account', account_id=a.id) }}" aria-label="Move {{ a.name }} up">↑</button>{% endif %}{% if a.holdings|selectattr("id", "in", recorded)|list %}<button class="btn x" type="button" data-post="{{ url_for('setup.close_account', account_id=a.id) }}" title="Keeps the months already recorded">Close</button>{% else %}<button class="btn x" type="button" data-post="{{ url_for('setup.delete_account', account_id=a.id) }}" aria-label="Delete {{ a.name }}">×</button>{% endif %}</div></td></tr>
+{% if opened == a.id %}<tr class="sub"><td colspan="5"><div class="holds">
+<div class="ho hd"><span>Holding</span><span>Asset class</span><span title="For crypto or shares entered as a quantity, such as ETH">Unit</span><span></span></div>
+{% for h in a.holdings %}<div class="ho">{{ ui.save("holding-%d"|format(h.id), url_for("setup.edit_holding", holding_id=h.id, field="name"), h.name, "Holding name") }}
+<select class="in q" id="class-{{ h.id }}" data-save="{{ url_for('setup.edit_holding', holding_id=h.id, field='class') }}" aria-label="{{ h.name }} asset class"><option value="">{{ a.type.asset_class.name }}</option>{% for c in classes if c.id != a.type.class_id %}<option value="{{ c.id }}"{% if c.id == h.class_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+{{ ui.save("unit-%d"|format(h.id), url_for("setup.edit_holding", holding_id=h.id, field="unit"), h.unit, h.name ~ " unit", hint="£") }}
+<span class="row nw end">{% if h.sold_month %}<span class="soft s">Sold {{ h.sold_month|short_month }}</span>{% endif %}<button class="btn x" type="button" data-post="{{ url_for('setup.delete_holding', holding_id=h.id) }}" aria-label="Delete {{ h.name }}"{% if h.id in recorded %} title="Also deletes its past balances"{% endif %}>×</button></span></div>{% endfor %}
+<div><button class="btn" type="button" data-added="[id^=holding-]" data-post="{{ url_for('checkin.add_holding', account_id=a.id) }}">+ Holding</button></div></div></td></tr>{% endif %}
+{% endfor %}</tbody></table></div>{% endif %}
+{% if closed %}<details id="closed"><summary class="soft">Closed {{ closed|length }}</summary>{% for a in closed %}<div class="row btw nw lineup"><span class="el">{{ a.name }} <span class="soft s">{{ a.provider.name }}, {{ a.type.name }}</span></span><span class="row nw"><button class="btn x" type="button" data-post="{{ url_for('setup.reopen_account', account_id=a.id) }}">Reopen</button><button class="btn x" type="button" data-post="{{ url_for('setup.delete_account', account_id=a.id) }}" title="Also deletes its past balances" aria-label="Delete {{ a.name }}">×</button></span></div>{% endfor %}</details>{% endif %}
+</section>
+{% macro adder(kind, what) %}<form class="row nw" data-form="{{ url_for('setup.add_to_list', kind=kind) }}"><input class="in" id="new-{{ kind }}" name="name" placeholder="{{ what }}" aria-label="{{ what }}" maxlength="60" autocomplete="off" required><button class="btn">Add</button></form>{% endmacro %}
+{% macro remove(kind, row) %}{% if row.id in used[kind] %}<span class="btn x off" title="In use" aria-hidden="true">×</span>{% else %}<button class="btn x" type="button" data-post="{{ url_for('setup.remove_from_list', kind=kind, row_id=row.id) }}" aria-label="Remove {{ row.name }}">×</button>{% endif %}{% endmacro %}
+{% macro name(kind, row) %}{{ ui.save(kind ~ "-name-" ~ row.id, url_for("setup.rename", kind=kind, row_id=row.id), row.name, "Name", cls="q p0") }}{% endmacro %}
+<section class="card"><h2>Account types</h2><div class="scroll"><table class="t setup"><thead><tr><th scope="col">Name</th><th scope="col" class="l">Asset class</th><th scope="col" class="l">Tax</th><th scope="col" class="c">Has holdings</th><th scope="col" class="c">Money owed</th><th scope="col"><span class="vh">Remove</span></th></tr></thead><tbody>
+{% for t in types %}<tr><td>{{ name("type", t) }}</td>
+<td><select class="in q" id="type-class-{{ t.id }}" data-save="{{ url_for('setup.edit_type', row_id=t.id, field='class') }}" aria-label="{{ t.name }} asset class">{{ options(classes, t.class_id) }}</select></td>
+<td><select class="in q" id="type-tax-{{ t.id }}" data-save="{{ url_for('setup.edit_type', row_id=t.id, field='tax') }}" aria-label="{{ t.name }} tax">{{ options(taxes, t.tax_id) }}</select></td>
+<td class="c" data-l="Has holdings"><input type="checkbox" id="type-holdings-{{ t.id }}" data-save="{{ url_for('setup.edit_type', row_id=t.id, field='holdings') }}" data-whole aria-label="{{ t.name }} has holdings"{% if t.has_holdings %} checked{% endif %}></td>
+<td class="c" data-l="Money owed"><input type="checkbox" id="type-owed-{{ t.id }}" data-save="{{ url_for('setup.edit_type', row_id=t.id, field='owed') }}" aria-label="{{ t.name }} is money owed"{% if t.owed %} checked{% endif %}></td>
+<td>{{ remove("type", t) }}</td></tr>{% endfor %}</tbody></table></div><div class="w260">{{ adder("type", "New type") }}</div></section>
+<div class="g3 three">{% for kind, title, what, rows in (("provider", "Providers", "New provider", providers), ("class", "Asset classes", "New class", classes), ("tax", "Tax statuses", "New status", taxes)) %}<section class="card tight"><h2>{{ title }}</h2><div>{% for row in rows %}<div class="row nw gap2">{{ name(kind, row) }}{{ remove(kind, row) }}</div>{% endfor %}</div>{{ adder(kind, what) }}</section>{% endfor %}</div>
+</div>
 {% endblock %}

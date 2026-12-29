@@ -23,6 +23,8 @@ from pathlib import Path
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .problem import Problem
+
 log = logging.getLogger(__name__)
 
 FORMAT = 1
@@ -41,8 +43,8 @@ class WrongSecret(Exception):
     """The password or recovery code does not open this vault."""
 
 
-class VaultError(ValueError):
-    """Something the person can fix. The message is shown to them."""
+class VaultError(Problem):
+    pass
 
 
 def _b64(raw):

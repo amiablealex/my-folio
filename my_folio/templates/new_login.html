@@ -1,0 +1,25 @@
+{% extends "door.html" %}
+{% block title %}New login · my-folio{% endblock %}
+{% block main %}
+{% set restoring = form.get("how") == "restore" or (not form and request.args.get("how") == "restore") %}
+<h1>{{ "Restore from a backup" if restoring else "New login" }}</h1>
+{% if restoring %}
+<form method="post" enctype="multipart/form-data" class="form">{{ ui.csrf() }}<input type="hidden" name="how" value="restore">
+{% if not first %}{{ ui.field("Invite code", "invite", value=form.get("invite", ""), extra="autocapitalize=characters") }}{% endif %}
+<label class="f"><span>Backup file</span><input class="in" type="file" name="file" accept=".zip" required></label>
+{{ ui.field("Password when it was made", "password", "password", autocomplete="current-password") }}
+<button class="btn go">Restore</button>
+</form>
+<a class="sc" href="{{ url_for('auth.setup') }}">New login instead</a>
+{% else %}
+<form method="post" class="form">{{ ui.csrf() }}
+{% if not first %}{{ ui.field("Invite code", "invite", value=form.get("invite", ""), extra="autocapitalize=characters") }}{% endif %}
+{{ ui.field("Name", "name", value=form.get("name", ""), autocomplete="username", extra="maxlength=30") }}
+{{ ui.field("Password, at least %d characters"|format(min), "password", "password", autocomplete="new-password", extra="minlength=%d"|format(min)) }}
+{{ ui.field("Password again", "again", "password", autocomplete="new-password") }}
+<button class="btn go">Create</button>
+</form>
+<a class="sc" href="{{ url_for('auth.setup', how='restore') }}">Restore from a backup</a>
+{% endif %}
+{% if not first %}<a class="sc" href="{{ url_for('auth.sign_in') }}">Sign in</a>{% endif %}
+{% endblock %}

@@ -1,8 +1,16 @@
 import re
+from datetime import date
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from my_folio import create_app
+from my_folio import db as database
+from my_folio.book import Book
+from my_folio.models import Account, AccountType, Balance
+
+TODAY = date(2026, 12, 29)
 
 PASSWORD = "correct horse battery"
 
@@ -55,7 +63,9 @@ class Browser:
         return self.c.post(url, data=data or {}, follow_redirects=True, **kw)
 
     def create(self, name="Sam", password=PASSWORD, **extra):
-        page = self.post("/setup", {"name": name, "password": password, "again": password, **extra})
+        page = self.post(
+            "/new-login", {"name": name, "password": password, "again": password, **extra}
+        )
         self.code = code_in(page)
         self.post("/recovery-code", {"saved": "1"})
         return self
@@ -80,3 +90,56 @@ def browser(app):
 @pytest.fixture
 def sam(browser):
     return browser.create()
+
+
+class Pages(Browser):
+    """Sam, with shortcuts for the pages that save as you type."""
+
+    def save(self, url, value="", ok=True, **more):
+        r = self.c.post(url, data={"value": value, **more}, headers={"X-Requested-With": "fetch"})
+        assert (r.status_code in (302, 303)) is ok, (r.status_code, r.text)
+        return r
+
+    def db(self):
+        """A second connection to Sam's database, to look at what was saved."""
+        person = self.app.people.all()[0]
+        return Session(database.make_engine(person.db_path, person.unlock(PASSWORD)))
+
+    def book(self):
+        return Book(self.db(), TODAY)
+
+    def account(self, name, kind="Current account", provider="Oakbank", share=None):
+        """Add an account. Returns its id and its first holding's id."""
+        with self.db() as s:
+            type_id = s.scalar(select(AccountType.id).where(AccountType.name == kind))
+        self.save("/setup/account", name=name, provider=provider, type=type_id)
+        with self.db() as s:
+            account = s.scalar(select(Account).where(Account.name == name))
+            ids = account.id, account.holdings[0].id if account.holdings else None
+        if share:
+            self.save(f"/setup/account/{ids[0]}/share", share)
+        return ids
+
+    def balance(self, month, holding, value, **kw):
+        return self.save(f"/check-in/{month}/amount/{holding}", value, **kw)
+
+    def finish(self, *months):
+        for month in months:
+            self.save(f"/check-in/{month}/finish")
+
+    def amounts(self, holding):
+        with self.db() as s:
+            rows = s.query(Balance).filter_by(holding_id=holding).order_by(Balance.month)
+            return {b.month: b.amount for b in rows}
+
+
+@pytest.fixture
+def pages(app, monkeypatch):
+    class Today(date):
+        @classmethod
+        def today(cls):
+            return cls(TODAY.year, TODAY.month, TODAY.day)
+
+    monkeypatch.setattr("my_folio.money.date", Today)
+    monkeypatch.setattr("my_folio.checkin.routes.date", Today)
+    return Pages(app).create()

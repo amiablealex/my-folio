@@ -23,7 +23,7 @@ bp = Blueprint("settings", __name__, url_prefix="/settings")
 
 
 def back():
-    return redirect(url_for("settings.page"))
+    return redirect(url_for("settings.page"), 303)
 
 
 def confirm_password():
@@ -128,6 +128,7 @@ def restore():
     except Exception as exc:
         write_private(g.person.db_path, backups.read(before.path)[1])
         raise VaultError("That backup couldn't be restored. Nothing has changed.") from exc
+    g.vault.undo = g.vault.repeat = None
     g.vault.load_settings()
     flash("Restored. What you had before is the newest backup.")
     return back()

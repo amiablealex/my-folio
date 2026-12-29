@@ -1,63 +1,183 @@
 "use strict";
-const $ = (s) => document.querySelector(s);
+const $ = (s, from = document) => from.querySelector(s);
+const $$ = (s, from = document) => [...from.querySelectorAll(s)];
+const root = document.documentElement;
 const body = document.body;
+const main = $("#main");
+const csrf = $('meta[name="csrf-token"]').content;
 
-// ── Hide amounts ────────────────────────────────────────────────────────
-const eye = $("#hide");
-if (eye) {
-  const root = document.documentElement;
-  const show = () => {
-    const on = root.classList.contains("priv");
-    eye.setAttribute("aria-pressed", on);
-    eye.title = on ? "Show amounts" : "Hide amounts";
-  };
-  eye.addEventListener("click", () => {
-    const on = root.classList.toggle("priv");
-    try { localStorage.setItem("hide", on ? "1" : "0"); } catch (e) {}
-    show();
+const leave = () => {
+  main.replaceChildren();
+  location.replace(body.dataset.signin);
+};
+
+// ── Messages ────────────────────────────────────────────────────────────
+let clearing;
+const settle = () => {
+  clearTimeout(clearing);
+  const undo = $("#toasts .undo");
+  clearing = setTimeout(() => $("#toasts")?.replaceChildren(), undo ? 9000 : 6000);
+};
+const say = (text) => {
+  const t = document.createElement("div");
+  t.className = "toast error";
+  t.textContent = text;
+  $("#toasts").replaceChildren(t);
+  settle();
+};
+if ($("#toasts")) settle();
+
+// ── What a fresh copy of the page needs ─────────────────────────────────
+let uncovered = false; // the net worth figure starts covered on every page
+const dress = () => {
+  $$("[data-cover]").forEach((b) => (b.hidden = uncovered));
+  $$("[data-figure]").forEach((b) => (b.hidden = !uncovered));
+  const hidden = root.classList.contains("priv");
+  $$("[data-hide]").forEach((b) => {
+    b.setAttribute("aria-pressed", hidden);
+    b.title = hidden ? "Show amounts" : "Hide amounts";
   });
-  show();
-}
+};
+addEventListener("pagehide", () => { uncovered = false; dress(); });
 
-// ── Net worth figure: covered until clicked, covered again on leaving ────
-const cover = $("#nw-show"), figure = $("#nw");
-if (cover) {
-  const set = (open, focus) => {
-    cover.hidden = open;
-    figure.hidden = !open;
-    if (focus) (open ? figure : cover).focus();
-  };
-  cover.addEventListener("click", () => set(true, true));
-  figure.addEventListener("click", () => set(false, true));
-  addEventListener("pagehide", () => set(false));
+// ── Changing the page without reloading it ──────────────────────────────
+// Every change goes to the server, which answers with the whole page. After a
+// box saves itself only the figures around it are replaced, so typing in the
+// next box is never disturbed. Anything bigger replaces the page's content.
+const shape = (from) => $$("[data-save]", from).map((i) => i.id).join();
 
-  // Picking a month or grouping changes the figures in place, so the net worth
-  // figure stays open or covered. Without this script they are plain links.
-  const parts = ["#nw-month", "#nw", "#nw-change", "#nw-dot", "#accounts", "#sits"];
-  let latest = 0;
-  document.addEventListener("click", async (e) => {
-    const link = e.target.closest("a[data-swap]");
-    if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    e.preventDefault();
-    const mine = ++latest;
-    try {
-      const r = await fetch(link.href);
-      const next = new DOMParser().parseFromString(await r.text(), "text/html");
-      if (mine !== latest) return;
-      if (!next.querySelector("#nw")) throw new Error("signed out");
-      for (const id of parts) {
-        const now = $(id), then = next.querySelector(id);
-        now.replaceChildren(...then.childNodes);
-        if (id === "#nw-dot") now.style.cssText = then.style.cssText;
-      }
-      history.replaceState(null, "", link.href);
-      const again = [...document.querySelectorAll("a[data-swap]")].find((a) => a.href === link.href);
-      if (again && document.activeElement === document.body) again.focus();
-    } catch (err) {
-      location.assign(link.href);
+const replaceAll = (next, { focus, added } = {}) => {
+  const was = document.activeElement;
+  const id = focus || was?.id;
+  const link = was?.closest?.("a[data-swap]")?.getAttribute("href");
+  const open = Object.fromEntries($$("details[id]", main).map((d) => [d.id, d.open]));
+  const across = $$(".scroll", main).map((e) => [e.scrollLeft, e.scrollTop]);
+  const down = scrollY;
+  main.replaceChildren(...$("#main", next).childNodes);
+  $$("details[id]", main).forEach((d) => { if (d.id in open) d.open = open[d.id]; });
+  $$(".scroll", main).forEach((e, i) => { if (across[i]) [e.scrollLeft, e.scrollTop] = across[i]; });
+  dress();
+  const target = $("[data-focus]", main) || (id && document.getElementById(id)) ||
+    (link && $$("a[data-swap]", main).find((a) => a.getAttribute("href") === link));
+  target?.focus({ preventScroll: true });
+  scrollTo(scrollX, down);
+  if (added) { // something new to name: go straight to it
+    const box = $$(added, main).pop();
+    box?.focus();
+    box?.select();
+  }
+};
+
+const replaceParts = (next) => {
+  $$("[data-part]", main).forEach((part) => {
+    const now = next.getElementById(part.id);
+    if (now && now.innerHTML !== part.innerHTML) {
+      const open = $("details", part)?.open;
+      part.replaceChildren(...now.childNodes);
+      if (open) $("details", part).open = true;
     }
   });
-}
+  $$("[data-save]", main).forEach((box) => {
+    const now = next.getElementById(box.id);
+    box.className = now.className;
+    if (box === document.activeElement || box.dataset.typing) return;
+    if (box.type === "checkbox") box.checked = now.checked;
+    else if (box.value !== now.value) box.value = now.value;
+    if ("placeholder" in box) box.placeholder = now.placeholder;
+  });
+  dress();
+};
+
+let queue = Promise.resolve();
+const send = (url, data, how = {}) => (queue = queue.then(async () => {
+  let r, text;
+  try {
+    r = await fetch(url, {
+      method: data ? "POST" : "GET",
+      body: data,
+      headers: { "X-CSRFToken": csrf, "X-Requested-With": "fetch" },
+    });
+    text = await r.text();
+  } catch (e) {
+    say(data ? "Not saved. Check your connection." : "Can't reach my-folio.");
+    return false;
+  }
+  if (r.status === 401) { leave(); return false; }
+  if (!r.ok) { say(r.status === 422 ? text : "Something went wrong."); return false; }
+  const next = new DOMParser().parseFromString(text, "text/html");
+  if (!$("#main", next)) { location.assign(r.url); return true; }
+  $("#toasts").replaceChildren(...$("#toasts", next).childNodes);
+  settle();
+  $(".nav").replaceChildren(...$(".nav", next).childNodes);
+  if (how.box && shape(next) === shape(main) && !("whole" in how.box.dataset)) replaceParts(next);
+  else replaceAll(next, how);
+  history.replaceState(null, "", r.url);
+  return true;
+}).catch(() => { location.reload(); }));
+
+// ── Boxes that save themselves ──────────────────────────────────────────
+document.addEventListener("input", (e) => {
+  if (!e.target.matches("[data-save]")) return;
+  e.target.dataset.typing = "1";
+  e.target.removeAttribute("aria-invalid");
+});
+document.addEventListener("change", async (e) => {
+  const box = e.target;
+  if (!box.matches("[data-save]")) return;
+  delete box.dataset.typing;
+  const data = new FormData();
+  data.set("value", box.type === "checkbox" ? (box.checked ? "1" : "0") : box.value);
+  const saved = await send(box.dataset.save, data, { box });
+  if (saved === false && box.isConnected) {
+    box.setAttribute("aria-invalid", "true");
+    box.dataset.typing = "1"; // keep what was typed so it can be put right
+  }
+});
+document.addEventListener("focusin", (e) => { if (e.target.matches("input.amount")) e.target.select(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || !e.target.matches("input[data-save]")) return;
+  e.preventDefault();
+  const column = e.target.dataset.column;
+  const boxes = $$(column ? `input.amount[data-column="${column}"]` : "input.amount", main);
+  const next = boxes[boxes.indexOf(e.target) + 1];
+  if (e.target.matches(".amount") && next) next.focus();
+  else e.target.blur();
+});
+document.addEventListener("submit", async (e) => {
+  const form = e.target.closest("form[data-form]");
+  if (!form) return;
+  e.preventDefault();
+  await send(form.dataset.form, new FormData(form), { focus: $("input", form).id });
+});
+
+document.addEventListener("click", (e) => {
+  const on = (s) => e.target.closest(s);
+  let hit;
+  if ((hit = on("[data-post]"))) {
+    const data = new FormData();
+    new URLSearchParams(hit.dataset.more).forEach((v, k) => data.append(k, v));
+    data.set("value", hit.value);
+    send(hit.dataset.post, data, { added: hit.dataset.added });
+  } else if ((hit = on("a[data-swap]"))) {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    send(hit.href);
+  } else if ((hit = on("[data-cover], [data-figure]"))) {
+    uncovered = hit.matches("[data-cover]");
+    const row = hit.parentElement;
+    dress();
+    $(uncovered ? "[data-figure]" : "[data-cover]", row).focus();
+  } else if (on("[data-hide]")) {
+    const hidden = root.classList.toggle("priv");
+    try { localStorage.setItem("hide", hidden ? "1" : "0"); } catch (err) {}
+    dress();
+  }
+});
+
+// On a phone the account list starts folded.
+const acc = $(".acc");
+if (acc && matchMedia("(max-width: 720px)").matches) acc.open = false;
+dress();
 
 // ── Small helpers ───────────────────────────────────────────────────────
 document.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => {
@@ -87,18 +207,11 @@ document.querySelectorAll("form[data-sure]").forEach((f) => {
   });
 });
 
-document.querySelectorAll(".toast:not(.error)").forEach((t) => setTimeout(() => t.remove(), 6000));
-
-// On a phone the account list starts folded.
-const acc = $(".acc");
-if (acc && matchMedia("(max-width: 720px)").matches) acc.open = false;
-
 // ── Lock when idle ──────────────────────────────────────────────────────
 // The server ends the sign-in by itself. This clears the screen as well, and
 // tells the server when someone is reading or typing without loading pages.
 if (body.dataset.lock) {
   const limit = body.dataset.lock * 60000;
-  const token = $('meta[name="csrf-token"]').content;
   let used = Date.now(), told = Date.now();
   const active = () => {
     if (Date.now() - used > limit) return check();
@@ -107,12 +220,8 @@ if (body.dataset.lock) {
     told = used;
     fetch(body.dataset.ping, {
       method: "POST",
-      headers: { "X-CSRFToken": token, "X-Requested-With": "fetch" },
+      headers: { "X-CSRFToken": csrf, "X-Requested-With": "fetch" },
     }).then((r) => { if (r.status !== 204) leave(); }).catch(() => {});
-  };
-  const leave = () => {
-    document.querySelector("main").replaceChildren();
-    location.replace(body.dataset.signin);
   };
   const check = () => { if (Date.now() - used > limit) $("#sign-out").requestSubmit(); };
   ["pointerdown", "keydown", "scroll", "input"].forEach((e) =>

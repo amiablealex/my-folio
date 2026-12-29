@@ -1,0 +1,246 @@
+from flask import Blueprint, render_template, request
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+
+from ..book import Book, shows_holdings
+from ..checkin.routes import reopen, sell
+from ..db import db
+from ..models import (
+    Account,
+    AccountType,
+    AssetClass,
+    Balance,
+    Holding,
+    Provider,
+    TaxStatus,
+)
+from ..problem import Problem
+from ..web import back, get, last_place, move_up, share, text, undoable
+
+bp = Blueprint("setup", __name__, url_prefix="/setup")
+
+LISTS = {
+    "provider": (Provider, "Providers"),
+    "type": (AccountType, "Account types"),
+    "class": (AssetClass, "Asset classes"),
+    "tax": (TaxStatus, "Tax statuses"),
+}
+
+
+def _in_order(model):
+    order = (model.name,) if model is Provider else (model.position, model.id)
+    return db().scalars(select(model).order_by(*order)).all()
+
+
+@bp.get("")
+def page():
+    book = Book(db())
+    closed = [a for a in book.accounts if a.holdings and all(h.sold_month for h in a.holdings)]
+    return render_template(
+        "setup.html",
+        accounts=[a for a in book.accounts if a not in closed],
+        closed=closed,
+        recorded={h.id for h in book.holdings if book.amounts[h.id]},
+        shows_holdings=shows_holdings,
+        opened=request.args.get("open", type=int),
+        providers=_in_order(Provider),
+        types=_in_order(AccountType),
+        classes=_in_order(AssetClass),
+        taxes=_in_order(TaxStatus),
+        used=_used(),
+    )
+
+
+def _used():
+    """Which list entries can't be removed because something needs them."""
+    ids = lambda column: set(db().scalars(select(column).distinct()))  # noqa: E731
+    return {
+        "provider": ids(Account.provider_id),
+        "type": ids(Account.type_id),
+        "class": ids(AccountType.class_id) | ids(Holding.class_id),
+        "tax": ids(AccountType.tax_id),
+    }
+
+
+def provider(name):
+    """The provider with this name, added if it's new."""
+    found = db().scalar(select(Provider).where(func.lower(Provider.name) == name.lower()))
+    if not found:
+        found = Provider(name=name)
+        db().add(found)
+        db().flush()
+    return found
+
+
+# ── Accounts ─────────────────────────────────────────────────────────────
+
+
+@bp.post("/account")
+def add_account():
+    kind = get(AccountType, request.form.get("type"))
+    account = Account(
+        name=text(60, name="name"),
+        provider=provider(text(60, name="provider")),
+        type=kind,
+        position=last_place(Account),
+    )
+    if not kind.has_holdings:
+        account.holdings.append(Holding(name=account.name))
+    db().add(account)
+    db().commit()
+    return back(open=account.id) if kind.has_holdings else back()
+
+
+@bp.post("/account/<int:account_id>/<any(name,provider,type,share):field>")
+def edit_account(account_id, field):
+    account = get(Account, account_id)
+    if field == "name":
+        old, account.name = account.name, text(60)
+        if len(account.holdings) == 1 and account.holdings[0].name == old:
+            account.holdings[0].name = account.name
+    elif field == "provider":
+        account.provider = provider(text(60))
+    elif field == "type":
+        account.type = get(AccountType, request.form.get("value"))
+        if not account.type.has_holdings and not account.holdings:
+            account.holdings.append(Holding(name=account.name))
+    else:
+        account.share_bp = share()
+    db().commit()
+    return back()
+
+
+@bp.post("/account/<int:account_id>/up")
+def move_account(account_id):
+    rows = db().scalars(select(Account).order_by(Account.position, Account.id)).all()
+    move_up(rows, get(Account, account_id))
+    db().commit()
+    return back()
+
+
+@bp.post("/account/<int:account_id>/close")
+def close_account(account_id):
+    """No longer held, but the months already recorded stay."""
+    account = get(Account, account_id)
+    month = Book(db()).closing_month
+    with undoable(f"{account.name} closed"):
+        for h in account.holdings:
+            if not h.sold_month:
+                sell(h, month)
+    return back()
+
+
+@bp.post("/account/<int:account_id>/reopen")
+def reopen_account(account_id):
+    account = get(Account, account_id)
+    last = max((h.sold_month for h in account.holdings if h.sold_month), default=None)
+    for h in account.holdings:
+        if h.sold_month == last and last:
+            reopen(h)
+    db().commit()
+    return back()
+
+
+@bp.post("/account/<int:account_id>/delete")
+def delete_account(account_id):
+    account = get(Account, account_id)
+    with undoable(f"{account.name} deleted"):
+        db().delete(account)
+    return back()
+
+
+# ── Holdings ─────────────────────────────────────────────────────────────
+
+
+@bp.post("/holding/<int:holding_id>/<any(name,class,unit):field>")
+def edit_holding(holding_id, field):
+    h = get(Holding, holding_id)
+    if field == "name":
+        h.name = text(60)
+    elif field == "class":
+        chosen = request.form.get("value")
+        h.class_id = get(AssetClass, chosen).id if chosen else None
+    else:
+        unit = text(10, needed=False).upper()
+        if unit and not unit.isalnum():
+            raise Problem("Use letters and numbers, such as ETH.")
+        if bool(unit) != bool(h.unit) and db().scalar(
+            select(Balance.amount).where(Balance.holding_id == h.id).limit(1)
+        ):
+            raise Problem("This already has balances. Add a new holding instead.")
+        h.unit = unit
+    db().commit()
+    return back()
+
+
+@bp.post("/holding/<int:holding_id>/delete")
+def delete_holding(holding_id):
+    h = get(Holding, holding_id)
+    with undoable(f"{h.name} deleted"):
+        db().delete(h)
+    return back()
+
+
+# ── Lists ────────────────────────────────────────────────────────────────
+
+
+@bp.post("/list/<any(provider,type,class,tax):kind>")
+def add_to_list(kind):
+    model, _ = LISTS[kind]
+    row = model(name=text(60, name="name"))
+    if kind == "type":
+        row.asset_class = _in_order(AssetClass)[0]
+        row.tax = _in_order(TaxStatus)[0]
+    if kind != "provider":
+        row.position = last_place(model)
+    db().add(row)
+    _save_unique(row.name)
+    return back()
+
+
+@bp.post("/list/<any(provider,type,class,tax):kind>/<int:row_id>/name")
+def rename(kind, row_id):
+    row = get(LISTS[kind][0], row_id)
+    row.name = text(60)
+    _save_unique(row.name)
+    return back()
+
+
+@bp.post("/list/type/<int:row_id>/<any(class,tax,holdings,owed):field>")
+def edit_type(row_id, field):
+    row = get(AccountType, row_id)
+    value = request.form.get("value")
+    if field == "class":
+        row.asset_class = get(AssetClass, value)
+    elif field == "tax":
+        row.tax = get(TaxStatus, value)
+    elif field == "holdings":
+        row.has_holdings = value == "1"
+        if not row.has_holdings:
+            for account in db().scalars(select(Account).where(Account.type_id == row.id)):
+                if not account.holdings:
+                    account.holdings.append(Holding(name=account.name))
+    else:
+        row.owed = value == "1"
+    db().commit()
+    return back()
+
+
+@bp.post("/list/<any(provider,type,class,tax):kind>/<int:row_id>/delete")
+def remove_from_list(kind, row_id):
+    row = get(LISTS[kind][0], row_id)
+    if row.id in _used()[kind]:
+        raise Problem(f"{row.name} is in use.")
+    if kind != "provider" and len(_in_order(LISTS[kind][0])) == 1:
+        raise Problem("Keep at least one.")
+    with undoable(f"{row.name} removed"):
+        db().delete(row)
+    return back()
+
+
+def _save_unique(name):
+    try:
+        db().commit()
+    except IntegrityError:
+        db().rollback()
+        raise Problem(f"{name} is already there.") from None

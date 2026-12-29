@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Strategy · my-folio{% endblock %}
+{% block main %}
+{% set s = plan.strategy %}
+<div class="wrap">
+<div class="row btw"><div class="row"><h1>Strategy</h1>
+{% if renaming %}{{ ui.save("strategy-name", url_for("strategy.rename", strategy_id=s.id), s.name, "Strategy name", cls="w170", extra="data-focus") }}<a class="btn" data-swap href="{{ url_for('strategy.page') }}">Done</a><button class="btn x" type="button" data-post="{{ url_for('strategy.delete', strategy_id=s.id) }}">Delete</button>
+{% else %}<select class="in w170" id="strategy" data-save="{{ url_for('strategy.use') }}" data-whole aria-label="Strategy in use">{% for o in plan.all %}<option value="{{ o.id }}"{% if o is sameas s %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select><a class="btn" data-swap href="{{ url_for('strategy.page', rename=1) }}">Rename</a>{% endif %}</div>
+<div class="row"><button class="btn" type="button" data-post="{{ url_for('strategy.copy', strategy_id=s.id) }}">Duplicate</button><button class="btn" type="button" data-post="{{ url_for('strategy.new') }}">+ New strategy</button>{{ ui.eye() }}</div></div>
+{% for r in rows %}{% set l = r.label %}{% macro edit(field, value, label, cls="q", extra="") %}{{ ui.save(field ~ "-" ~ l.id, url_for("strategy.edit_label", label_id=l.id, field=field), value, label, cls=cls, extra=extra) }}{% endmacro %}
+{% macro area(field, value, label, hint="") %}<textarea class="in q" rows="1" id="{{ field }}-{{ l.id }}" data-save="{{ url_for('strategy.edit_label', label_id=l.id, field=field) }}" aria-label="{{ label }}" placeholder="{{ hint }}">{{ value }}</textarea>{% endmacro %}
+<section class="card st">
+<div class="g2x"><div class="row nw gap2">{{ edit("name", l.name, "Label name", "q b name") }}{% if not loop.first %}<button class="btn x" type="button" data-post="{{ url_for('strategy.move_label', label_id=l.id) }}" aria-label="Move {{ l.name }} up">↑</button>{% endif %}<button class="btn x" type="button" data-post="{{ url_for('strategy.delete_label', label_id=l.id) }}" aria-label="Delete {{ l.name }}">×</button></div>{{ area("description", l.description, "Description", "Description") }}</div>
+<div class="g2x"><label class="lab">Timeframe{{ edit("timeframe", l.timeframe, "Timeframe") }}</label><label class="lab">Rule{{ area("rule", l.rule, "Rule") }}</label></div>
+<div class="g2x"><div class="row btw nw"><span id="value-{{ l.id }}" data-part>{{ ui.amount(r.value, cls="mid") }}</span><label class="row nw soft s">Target{{ edit("target", box(l.target), "Target", "q num amount w84", 'inputmode="decimal"') }}</label></div><div id="bar-{{ l.id }}" data-part>{% if l.target %}<div class="bar"><i style="width:{{ r.width }}%"></i></div>{% endif %}</div><span class="s soft" id="names-{{ l.id }}" data-part>{{ r.names }}</span></div>
+</section>{% endfor %}
+<div><button class="btn" type="button" data-added="input[id^=name-]" data-post="{{ url_for('strategy.add_label', strategy_id=s.id) }}">+ Label</button></div>
+<section class="card"><div class="row btw"><div class="row nw base"><h2>Accounts</h2>{{ ui.go(url_for('setup.page'), "Setup") }}</div><span class="hot" id="unassigned" data-part>{% if unassigned %}{{ unassigned }} unassigned{% endif %}</span></div>
+{% if not accounts %}<p class="soft">No accounts yet.</p>{% endif %}
+<div class="places">
+{% macro pick(kind, id, name, chosen, empty, cls="") %}<label class="row btw nw"><span class="el {{ cls }}">{{ name }}</span><select class="in w134" id="{{ kind }}-{{ id }}" data-save="{{ url_for('strategy.place', strategy_id=s.id, kind=kind, row_id=id) }}"><option value="">{{ empty }}</option>{% for o in plan.labels %}<option value="{{ o.id }}"{% if chosen is sameas o %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></label>{% endmacro %}
+{% for a in accounts %}<div class="place">{{ pick("account", a.id, a.name, plan.by_account.get(a.id), "Unassigned") }}
+{% if shows_holdings(a) %}{% for h in a.holdings if not h.sold_month %}{{ pick("holding", h.id, h.name, plan.by_holding.get(h.id), "Same as account", "in1") }}{% endfor %}{% endif %}</div>{% endfor %}
+</div></section>
+</div>
+{% endblock %}

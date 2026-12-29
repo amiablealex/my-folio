@@ -1,3 +1,1 @@
-{% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}
-<div class="toasts" role="status">{% for kind, text in messages %}<div class="toast {{ kind }}">{{ text }}</div>{% endfor %}</div>
-{% endif %}{% endwith %}
+<div class="toasts" id="toasts" role="status">{% for kind, text in get_flashed_messages(with_categories=true) %}<div class="toast {{ kind }}"><span>{{ text }}</span>{% if kind == "undo" %}<button type="button" data-post="{{ url_for('main.undo') }}">Undo</button>{% endif %}</div>{% endfor %}</div>

@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from conftest import PASSWORD, Browser, code_in
 
@@ -21,17 +23,22 @@ def test_every_page_needs_a_sign_in(sam, app):
     for rule in app.url_map.iter_rules():
         if rule.endpoint in open_pages:
             continue
-        url = rule.rule.replace("<backup_id>", "x")
+        url = re.sub(r"<any\((\w+)[^>]*>", r"\1", rule.rule)
+        url = re.sub(r"<int:\w+>", "1", url)
+        url = re.sub(r"<month:\w+>", "2026-01", url)
+        url = re.sub(r"<\w+>", "x", url)
         for method in rule.methods - {"HEAD", "OPTIONS"}:
             r = stranger.open(url, method=method)
             assert (r.status_code, r.location) == (302, "/sign-in"), (method, url)
+            r = stranger.open(url, method=method, headers={"X-Requested-With": "fetch"})
+            assert r.status_code == 401
             checked += 1
-    assert checked >= 13
+    assert checked >= 45
     assert stranger.get("/nowhere").status_code == 404
 
 
 def test_recovery_code_must_be_saved_first(browser):
-    browser.post("/setup", {"name": "Sam", "password": PASSWORD, "again": PASSWORD})
+    browser.post("/new-login", {"name": "Sam", "password": PASSWORD, "again": PASSWORD})
     assert "Recovery code" in browser.get("/settings").text
     first = code_in(browser.get("/recovery-code"))
     # Closed before saving it: a new one is shown at the next sign-in.
@@ -148,7 +155,7 @@ def test_change_password_signs_out_other_devices(sam, app):
 def test_second_person_needs_an_invite_and_sees_nothing_of_the_first(sam, app):
     jo = Browser(app)
     form = {"name": "Jo", "password": PASSWORD, "again": PASSWORD}
-    assert "invite code is wrong" in jo.post("/setup", form).text
+    assert "invite code is wrong" in jo.post("/new-login", form).text
     assert len(app.people.all()) == 1
     code = code_in(sam.post("/settings/invite"))
     jo.create("Jo", invite=code)
@@ -157,7 +164,7 @@ def test_second_person_needs_an_invite_and_sees_nothing_of_the_first(sam, app):
     assert "Sam" not in page
     assert (
         "invite code is wrong"
-        in Browser(app).post("/setup", form | {"name": "Al", "invite": code}).text
+        in Browser(app).post("/new-login", form | {"name": "Al", "invite": code}).text
     )  # works once
     a, b = app.people.all()
     assert a.unlock(PASSWORD) != b.unlock(PASSWORD)
@@ -167,21 +174,21 @@ def test_invites_expire(sam, app, clock):
     code = code_in(sam.post("/settings/invite"))
     clock.now += 24 * 60 * 60
     form = {"name": "Jo", "password": PASSWORD, "again": PASSWORD, "invite": code}
-    assert "invite code is wrong" in Browser(app).post("/setup", form).text
+    assert "invite code is wrong" in Browser(app).post("/new-login", form).text
 
 
 def test_weak_or_mistyped_passwords(browser, app):
     form = {"name": "Sam", "password": "short", "again": "short"}
-    assert "at least 12" in browser.post("/setup", form).text
+    assert "at least 12" in browser.post("/new-login", form).text
     form = {"name": "Sam", "password": PASSWORD, "again": PASSWORD + "x"}
-    assert "different" in browser.post("/setup", form).text
+    assert "different" in browser.post("/new-login", form).text
     assert not app.people.any()
 
 
 def test_forms_need_a_token(make_app):
     app = make_app()
     app.config["WTF_CSRF_ENABLED"] = True
-    r = app.test_client().post("/setup", data={"name": "Sam"})
+    r = app.test_client().post("/new-login", data={"name": "Sam"})
     assert r.status_code == 302 and not app.people.any()
 
 
@@ -203,7 +210,7 @@ def test_headers_and_cookie(sam):
 
 
 def test_no_inline_script_or_outside_files(sam):
-    for url in ("/", "/settings"):
+    for url in ("/", "/settings", "/check-in", "/check-in/all", "/strategy", "/setup"):
         page = sam.get(url).text
         assert "<script>" not in page and "onclick" not in page
         assert "http://" not in page and "https://" not in page
@@ -234,5 +241,5 @@ def test_demo_net_worth_page(make_app, query):
     b.post("/demo")
     page = b.get("/" + query)
     assert page.status_code == 200
-    assert "Workplace pension" in page.text
-    assert 'id="nw" title="Hide" hidden' in page.text
+    assert "Old shares ISA" in page.text
+    assert 'data-figure title="Hide" hidden' in page.text

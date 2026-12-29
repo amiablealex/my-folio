@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}All months · my-folio{% endblock %}
+{% block main %}
+<div class="wrap">
+<div class="row btw"><div class="row nw">{{ ui.step(before and url_for('checkin.grid', year=before), True, "Previous year") }}<h1 class="b n">{{ name }}</h1>{{ ui.step(after and url_for('checkin.grid', year=after), False, "Next year") }}</div>
+<div class="row"><div class="seg" role="group" aria-label="View"><a href="{{ url_for('checkin.latest') }}">Month</a><span class="on" aria-current="true">All months</span></div>{{ ui.eye() }}</div></div>
+{{ ui.repeat_question(repeat) }}
+<section class="card"><div class="scroll"><table class="t stk"><thead><tr><th scope="col">Account</th>{% for m in months %}<th scope="col"><a href="{{ url_for('checkin.page', month=m.month) }}">{{ (m.month|short_month)[:3] }}</a></th>{% endfor %}</tr></thead>
+<tbody>{% for line in lines %}<tr><td title="{{ line.account }}">{{ line.name }}{% if line.h.unit %} <span class="s soft">{{ line.h.unit }}</span>{% elif line.account %} <span class="s soft">{{ line.account }}</span>{% endif %}</td>{% for c in line.cells %}<td class="cell">{% if c.off %}<span class="soft">·</span>{% else %}{{ ui.save("cell-%d-%s"|format(line.h.id, c.month), url_for("checkin.amount", month=c.month, holding_id=line.h.id), c.text, line.name ~ ", " ~ c.month|long_month, cls="q num amount", hint=c.hint, extra='inputmode="decimal" data-column="%s"'|format(c.month)) }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+{% for line in prices %}<tr><td>1 {{ line.unit }} <span class="s soft">price</span></td>{% for c in line.cells %}<td class="cell">{{ ui.save("price-%s-%s"|format(line.unit, c.month), url_for("checkin.price", month=c.month, unit=line.unit), c.text, "Price of 1 " ~ line.unit ~ ", " ~ c.month|long_month, cls="q num amount", hint=c.hint, extra='inputmode="decimal" data-column="%s"'|format(c.month)) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+<tfoot><tr><td class="b">Net worth</td>{% for m in months %}<td class="b" id="month-{{ m.month }}" data-part>{% if m.finished %}{{ ui.amount(m.total) }}{% elif m.started %}<button class="btn mint" type="button" data-post="{{ url_for('checkin.finish', month=m.month) }}" title="Boxes left blank keep the month before's figure">Finish</button>{% endif %}</td>{% endfor %}</tr></tfoot></table></div></section>
+{{ ui.correction_list(corrections) }}
+</div>
+{% endblock %}

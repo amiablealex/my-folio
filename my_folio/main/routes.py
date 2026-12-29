@@ -1,48 +1,63 @@
 from flask import Blueprint, render_template, request
-from sqlalchemy import select
 
-from .. import money
+from .. import money, web
+from ..book import Book, Plan, asset_class
 from ..db import db
-from ..models import Account, AccountType, Balance, Checkin, Provider
+from ..models import Account
 
 bp = Blueprint("main", __name__)
 
-BY = {
-    "type": ("Account", AccountType.name),
-    "provider": ("Provider", Provider.name),
-    "tax": ("Tax", AccountType.tax),
+UNASSIGNED = "Unassigned"
+
+GROUPINGS = {
+    "strategy": "Strategy",
+    "class": "Asset class",
+    "type": "Type",
+    "provider": "Provider",
+    "tax": "Tax",
 }
 
 
 @bp.get("/")
 def home():
-    rows = (
-        db()
-        .execute(
-            select(Balance.month, Balance.pence, Account.share_bp)
-            .join(Account, Account.id == Balance.account_id)
-            .join(Checkin, Checkin.month == Balance.month)
-            .where(Checkin.finished)
-        )
-        .all()
-    )
-    totals = money.net_worth(rows)
-    if not totals:
-        return render_template("home.html", month=None)
+    book = Book(db())
+    if not book.finished:
+        return render_template("home.html", month=None, accounts=book.accounts)
+    totals = {m: book.total(m, counted_only=True) for m in book.finished}
     month = request.args.get("month")
     picture = chart(totals, month, request.args.get("year"))
     month = month if month in totals else picture["points"][-1]["month"]
-    by = request.args.get("by") if request.args.get("by") in BY else "type"
+    by = request.args.get("by") if request.args.get("by") in GROUPINGS else "strategy"
+    legend = accounts(book, month)
+    listed = [r["account"] for group in legend for r in group["rows"]]
     return render_template(
         "home.html",
         month=month,
         chart=picture,
         point=next(p for p in picture["points"] if p["month"] == month),
         by=by,
-        groupings=BY,
-        sits=sits(month, BY[by][1]),
-        accounts=accounts(month),
+        groupings=GROUPINGS,
+        sits=sits(book, month, by),
+        legend=legend,
+        listed=len(listed),
+        ticked=sum(a.counted for a in listed),
     )
+
+
+@bp.post("/count")
+def count():
+    """Tick accounts in or out of the figures on this page."""
+    on = request.form.get("value") == "1"
+    for account_id in request.form.getlist("account"):
+        web.get(Account, account_id).counted = on
+    db().commit()
+    return web.back()
+
+
+@bp.post("/undo")
+def undo():
+    web.undo()
+    return web.back()
 
 
 def chart(totals, month, wanted):
@@ -96,43 +111,55 @@ def chart(totals, month, wanted):
     }
 
 
-def _balances(month, *columns):
-    return (
-        db()
-        .execute(
-            select(*columns, Balance.pence, Account.share_bp)
-            .join(Account, Account.id == Balance.account_id)
-            .join(AccountType, AccountType.id == Account.type_id)
-            .join(Provider, Provider.id == Account.provider_id)
-            .where(Balance.month == month)
-            .order_by(AccountType.position, Account.position)
-        )
-        .all()
-    )
+def sits(book, month, by):
+    """Where the money is, split one way. Strategy keeps the order of its labels."""
+    details = {}
+    if by == "strategy":
+        plan = Plan(db())
+        details = {label.name: label.description for label in plan.labels}
 
-
-def sits(month, column):
-    totals = money.group(_balances(month, column))
+        def name_of(h):
+            label = plan.label(h)
+            return label.name if label else UNASSIGNED
+    else:
+        name_of = {
+            "class": lambda h: asset_class(h).name,
+            "type": lambda h: h.account.type.name,
+            "provider": lambda h: h.account.provider.name,
+            "tax": lambda h: h.account.type.tax.name,
+        }[by]
+    totals = list(book.group(month, name_of).items())
+    if by == "strategy":
+        order = list(details)
+        totals.sort(key=lambda t: order.index(t[0]) if t[0] in details else len(order))
+    else:
+        totals.sort(key=lambda t: (-t[1], t[0]))
     biggest = max((abs(v) for _, v in totals), default=0) or 1
     return [
         {
-            "name": n,
-            "value": v,
-            "percent": p if v > 0 else None,
-            "width": round(100 * abs(v) / biggest),
+            "name": name,
+            "detail": details.get(name, ""),
+            "value": value,
+            "percent": percent if value > 0 else None,
+            "width": round(100 * abs(value) / biggest),
         }
-        for (n, v), p in zip(totals, money.shares(totals), strict=True)
+        for (name, value), percent in zip(totals, money.shares(totals), strict=True)
     ]
 
 
-def accounts(month):
-    """Accounts under their type, in the order set for them."""
-    grouped = {}
-    for type_name, name, provider, pence, share_bp in _balances(
-        month, AccountType.name, Account.name, Provider.name
-    ):
-        mine = money.my_share(pence, share_bp)
-        entry = grouped.setdefault(type_name, {"name": type_name, "value": 0, "rows": []})
-        entry["value"] += mine
-        entry["rows"].append({"name": name, "provider": provider, "value": mine})
-    return list(grouped.values())
+def accounts(book, month):
+    """Accounts held that month, under their asset class."""
+    groups = {}
+    for account in book.accounts:
+        if not any(book.held(h, month) for h in account.holdings):
+            continue
+        cls = account.type.asset_class
+        group = groups.setdefault(
+            (cls.position, cls.id), {"name": cls.name, "value": 0, "rows": [], "on": False}
+        )
+        value = book.account_value(account, month)
+        group["rows"].append({"account": account, "value": value})
+        if account.counted:
+            group["on"] = True
+            group["value"] += value
+    return [groups[key] for key in sorted(groups)]

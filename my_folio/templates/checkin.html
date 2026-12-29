@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Check-in, {{ month|long_month }} · my-folio{% endblock %}
+{% block main %}
+<div class="wrap">
+<div class="row btw">
+<div class="row"><div class="row nw">{{ ui.step(before and url_for('checkin.page', month=before), True, "Previous month") }}<h1 class="mo">{{ month|long_month }}</h1>{{ ui.step(after and url_for('checkin.page', month=after), False, "Next month") }}</div>
+<span class="row nw base" id="total" data-part>{{ ui.covered(total, "mid") }}{% if change is not none %}<span class="soft">{{ ui.amount(change, True) }}</span>{% endif %}</span></div>
+<div class="row"><div class="seg" role="group" aria-label="View"><span class="on" aria-current="true">Month</span><a href="{{ url_for('checkin.grid') }}">All months</a></div>{{ ui.eye() }}
+<span id="finish" data-part>{% if not finished and count %}<button class="btn mint" type="button" data-post="{{ url_for('checkin.finish', month=month) }}" title="Boxes left blank keep last month's figure">Finish <span class="n">{{ done }}/{{ count }}</span></button>{% endif %}</span></div>
+</div>
+{{ ui.repeat_question(repeat) }}
+{% if not groups %}<section class="card narrow"><p>Add your accounts first.</p><div><a class="btn go" href="{{ url_for('setup.page') }}">Add accounts</a></div></section>{% endif %}
+<div class="two">
+{% for g in groups %}<section class="card tight">
+<div class="row btw nw"><h2 class="el">{{ g.name }}</h2><div class="row nw fix">{% if g.account and g.rows %}<a class="btn" data-swap href="{{ url_for('checkin.page', month=month, edit=None if g.edit else g.account.id) }}">{{ "Done" if g.edit else "Edit" }}</a>{% endif %}<span id="sum-{{ loop.index }}" data-part>{{ ui.amount(g.total, cls="b") }}</span></div></div>
+<div>
+{% for r in g.rows %}{% set h = r.h %}
+{% if r.gone %}<div class="ci"><span class="el">{{ r.name }}</span><span class="n r soft">Sold</span><button class="btn wide" type="button" data-post="{{ url_for('checkin.not_sold', holding_id=h.id) }}">Undo</button></div>
+{% else %}<div class="ci">
+{% if g.edit %}{{ ui.save("name-" ~ h.id, url_for("setup.edit_holding", holding_id=h.id, field="name"), h.name, "Holding name", cls="") }}
+{% else %}<label class="el" for="amount-{{ h.id }}">{{ r.name }} <span class="s soft" id="note-{{ h.id }}" data-part>{% if h.unit %}{{ h.unit }} {{ ui.amount(r.worth) }}{% elif r.part %}{{ h.account.share_bp|box }}% mine{% elif r.new and not r.typed %}New{% endif %}</span></label>{% endif %}
+{{ ui.save("amount-" ~ h.id, url_for("checkin.amount", month=month, holding_id=h.id), r.text, r.name, cls="num amount" ~ (" set" if r.typed and not finished else ""), hint=r.hint, extra='inputmode="decimal"') }}
+{% if g.edit %}<button class="btn wide" type="button" data-post="{{ url_for('checkin.sold', month=month, holding_id=h.id) }}">Sold</button>
+{% else %}<span id="same-{{ h.id }}" data-part>{% if not r.typed and r.was is not none %}<button class="btn eq" type="button" data-post="{{ url_for('checkin.same', month=month, holding_id=h.id) }}" aria-label="{{ r.name }} same as last month" title="Same as last month">=</button>{% endif %}</span>
+<span class="s r" id="diff-{{ h.id }}" data-part>{% if r.odd %}<span class="hot b">Typo?</span>{% elif r.difference is not none %}{% if r.difference %}{{ ui.private(("+" if r.difference > 0 else "−") ~ ("" if h.unit else "£") ~ r.difference_text, "ok" if r.good else "hot") }}{% else %}<span class="soft">same</span>{% endif %}{% endif %}</span>{% endif %}
+</div>{% endif %}
+{% endfor %}</div>
+{% if g.edit or not g.rows %}<div class="row btw"><button class="btn" type="button" data-added="[id^=name-]" data-post="{{ url_for('checkin.add_holding', account_id=g.account.id) }}">+ Holding</button>{{ ui.go(url_for('setup.page', open=g.account.id), "Setup") }}</div>{% endif %}
+</section>{% endfor %}
+{% if prices %}<section class="card tight"><h2>Prices</h2><div>
+{% for p in prices %}<div class="ci"><label class="el" for="price-{{ p.unit }}">1 {{ p.unit }} <span class="s hot" id="missing-{{ p.unit }}" data-part>{{ "Price needed" if p.missing }}</span></label>{{ ui.save("price-" ~ p.unit, url_for("checkin.price", month=month, unit=p.unit), p.text, "Price of 1 " ~ p.unit, cls="num amount" ~ (" set" if p.typed and not finished else ""), hint=p.hint, extra='inputmode="decimal"') }}</div>{% endfor %}
+</div></section>{% endif %}
+</div>
+{{ ui.correction_list(corrections) }}
+</div>
+{% endblock %}

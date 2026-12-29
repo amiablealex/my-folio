@@ -1,7 +1,10 @@
 """Sums and formatting. Plain functions, so every one of them is tested."""
 
-from collections import defaultdict
+import re
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+
+from .problem import Problem
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 LONG_MONTHS = (
@@ -16,26 +19,50 @@ def pounds(pence, sign=False):
     return f"{lead}£{whole:,}"
 
 
+UNIT_PLACES = 8  # a quantity is kept in hundred-millionths, enough for crypto
+_NUMBER = r"(?:\d+\.?\d*|\.\d+)"
+
+
+def parse(text, places=2):
+    """Read what someone typed, as whole pence. Small sums work: 1,200+350."""
+    text = re.sub(r"[£,\s]", "", str(text or "")).replace("\u2212", "-")
+    if len(text) > 100 or not re.fullmatch(rf"[+-]?{_NUMBER}(?:[+-]{_NUMBER})*", text, re.ASCII):
+        raise Problem("Enter a number.")
+    total = sum(Decimal(part) for part in re.findall(rf"[+-]?{_NUMBER}", text))
+    scaled = (total * 10**places).to_integral_value(ROUND_HALF_UP)
+    if abs(scaled) >= 10**15:
+        raise Problem("That number is too large.")
+    return int(scaled)
+
+
+def box(amount, places=2):
+    """The same number as it should look in a box: 1,234 or 1,234.50."""
+    if amount is None:
+        return ""
+    whole, part = divmod(abs(amount), 10**places)
+    text = f"{whole:,}"
+    if part:
+        digits = f"{part:0{places}d}"
+        text += "." + (digits if places == 2 else digits.rstrip("0"))
+    return f"-{text}" if amount < 0 else text
+
+
+def times(quantity, pence):
+    """A quantity in hundred-millionths at a price, to the nearest penny."""
+    value = abs(quantity) * pence
+    value = (value + 10**UNIT_PLACES // 2) // 10**UNIT_PLACES
+    return -value if quantity < 0 else value
+
+
+def looks_wrong(new, before):
+    """More than three times last month's figure, or under a third of it."""
+    return before > 100_00 and new > 0 and (new > before * 3 or new * 3 < before)
+
+
 def my_share(pence, share_bp):
     """My part of a balance, to the nearest penny. 5000 basis points = 50%."""
     part = (abs(pence) * share_bp + 5000) // 10000
     return -part if pence < 0 else part
-
-
-def net_worth(rows):
-    """{month: total pence} from (month, pence, share_bp) rows."""
-    totals = defaultdict(int)
-    for month, pence, share_bp in rows:
-        totals[month] += my_share(pence, share_bp)
-    return dict(sorted(totals.items()))
-
-
-def group(rows):
-    """Totals per name, largest first, from (name, pence, share_bp) rows."""
-    totals = defaultdict(int)
-    for name, pence, share_bp in rows:
-        totals[name] += my_share(pence, share_bp)
-    return sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))
 
 
 def shares(totals):

@@ -141,7 +141,7 @@ def _allowed_in():
     return current_app.invites.valid(tidy_code(request.form.get("invite")))
 
 
-@bp.route("/setup", methods=["GET", "POST"])
+@bp.route("/new-login", methods=["GET", "POST"])
 @public
 def setup():
     """Make a login, or bring one back from a backup."""
@@ -163,7 +163,7 @@ def setup():
         else:
             current_app.invites.use(tidy_code(request.form.get("invite")))
             return begin(person, key)
-    return render_template("setup.html", first=first, form=request.form, min=MIN_PASSWORD)
+    return render_template("new_login.html", first=first, form=request.form, min=MIN_PASSWORD)
 
 
 def _new_login():

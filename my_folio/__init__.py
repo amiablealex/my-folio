@@ -5,12 +5,17 @@ import time
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 from flask.sessions import SecureCookieSessionInterface
 from flask_wtf.csrf import CSRFError, CSRFProtect
+from sqlalchemy import select
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.routing import BaseConverter
 
 from . import money
 from .config import Config
+from .db import db as current  # not as db: that name is the module's
+from .models import Checkin, Holding
+from .problem import Problem
 from .sessions import Attempts, Invites, SignIns
-from .vault import People, VaultError
+from .vault import People
 from .version import VERSION
 
 csrf = CSRFProtect()
@@ -21,6 +26,10 @@ class CookieSessions(SecureCookieSessionInterface):
 
     def get_cookie_secure(self, app):
         return request.is_secure
+
+
+class Month(BaseConverter):
+    regex = r"\d{4}-(?:0[1-9]|1[0-2])"
 
 
 def create_app(**overrides):
@@ -55,22 +64,38 @@ def create_app(**overrides):
         atexit.register(app.sign_ins.close_all)
 
     from .auth.routes import bp as auth_bp
+    from .checkin.routes import bp as checkin_bp
     from .cli import register_cli
     from .main.routes import bp as main_bp
     from .settings.routes import bp as settings_bp
+    from .setup.routes import bp as setup_bp
+    from .strategy.routes import bp as strategy_bp
 
-    app.register_blueprint(auth_bp)
-    app.register_blueprint(main_bp)
-    app.register_blueprint(settings_bp)
+    app.url_map.converters["month"] = Month
+    for blueprint in (auth_bp, main_bp, checkin_bp, strategy_bp, setup_bp, settings_bp):
+        app.register_blueprint(blueprint)
     register_cli(app)
 
     app.jinja_env.filters.update(
         pounds=money.pounds,
         short_month=money.short_month,
         long_month=money.long_month,
+        box=money.box,
         prev_month=lambda m: money.add_months(m, -1),
     )
     app.jinja_env.globals.update(version=VERSION, demo=app.config["DEMO"])
+
+    @app.context_processor
+    def nav():
+        """The month to show beside Check-in while it still needs doing."""
+        if not g.get("sign_in"):
+            return {}
+        month = money.this_month()
+        checkin = current().get(Checkin, month)
+        waiting = not (checkin and checkin.finished) and current().scalar(
+            select(Holding.id).limit(1)
+        )
+        return {"due": money.short_month(month)[:3] if waiting else None}
 
     _guard(app)
     _errors(app)
@@ -129,11 +154,15 @@ def _guard(app):
 def _errors(app):
     @app.errorhandler(CSRFError)
     def stale_form(_exc):
+        if request.headers.get("X-Requested-With"):
+            return "", 401
         flash("That page had expired. Please try again.")
         return redirect(url_for("main.home" if g.get("sign_in") else "auth.sign_in"))
 
-    @app.errorhandler(VaultError)
+    @app.errorhandler(Problem)
     def fixable(exc):
+        if request.headers.get("X-Requested-With"):
+            return str(exc), 422
         if request.method != "POST":
             return render_template("error.html", title=str(exc)), 400
         flash(str(exc), "error")
