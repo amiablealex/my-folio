@@ -66,6 +66,8 @@ def account_fee(account_id, field):
         account.dealing = _optional()
     elif value in PRESETS:  # not in the list yet, so add it as well
         account.fee_plan = from_preset(value)
+        if value == "own" and account.provider:
+            account.fee_plan.name = account.provider.name
     else:
         account.fee_plan = get(FeePlan, value) if value else None
     db().commit()

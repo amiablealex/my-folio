@@ -69,6 +69,8 @@ const replaceAll = (next, { focus, added } = {}) => {
   }
 };
 
+const choices = (select) => [...select.options].map((o) => o.value + o.text).join("\n");
+
 const replaceParts = (next) => {
   $$("[data-part]", main).forEach((part) => {
     const now = next.getElementById(part.id);
@@ -81,6 +83,11 @@ const replaceParts = (next) => {
   $$("[data-save]", main).forEach((box) => {
     const now = next.getElementById(box.id);
     box.className = now.className;
+    if (box.matches("select") && choices(box) !== choices(now)) { // something in it was renamed
+      const chosen = box.value;
+      box.replaceChildren(...now.cloneNode(true).childNodes);
+      box.value = chosen;
+    }
     if (box === document.activeElement || box.dataset.typing) return;
     if (box.type === "checkbox") box.checked = now.checked;
     else if (box.value !== now.value) box.value = now.value;

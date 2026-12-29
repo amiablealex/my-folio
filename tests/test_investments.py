@@ -231,6 +231,19 @@ def test_filters_and_groups(pages, invest):
     assert "£300" in page and "of" in page and "£700" in page
 
 
+def test_the_isa_mix_goes_when_no_isa_is_shown(pages, invest):
+    a, _ = pages.account("One", ISA)
+    c, _ = pages.account("Pension", "SIPP", provider="Fernhill")
+    invest.set(invest.holding(a, "World", "100", target=100), "kind", "ETF")
+    invest.set(invest.holding(c, "Bonds", "400"), "kind", "Fund")
+    pages.finish("2026-11")
+    with pages.db() as s:
+        types = {t.name: t.id for t in s.scalars(select(AccountType))}
+    shown = lambda q: "ISA mix against target" in pages.get(f"/investments?{q}").text  # noqa: E731
+    assert shown("") and shown(f"type={types[ISA]}") and shown("kind=ETF")
+    assert not shown(f"type={types['SIPP']}") and not shown("kind=Fund")
+
+
 def test_every_split_adds_up(pages):
     with pages.db() as s:
         fill(s)

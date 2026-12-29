@@ -96,7 +96,7 @@ def page():
         groupings={k: name for k, (name, _) in GROUPINGS.items()},
         bars=total_by(rows, name_of),
         mix=mix.by_category(),
-        has_isa=bool(mix.holdings),
+        has_isa=any(h in mix.holdings for h in shown),
         regions=countries(rows, {r.id: r.name for r in _regions()}),
         fees=Fees(book, month, held, shown).summary(),
     )

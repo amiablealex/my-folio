@@ -177,6 +177,19 @@ def test_changing_a_plan(pages, invest):
         assert s.get(FeePlan, plan).name == "My platform" and s.scalars(select(FeeBand)).all()
 
 
+def test_a_new_plan_is_named_after_the_provider(pages, invest):
+    a, _ = pages.account("One", ISA, provider="Fernhill")
+    b, _ = pages.account("Two", ISA, provider=None)
+    invest.holding(a, "World", "100")
+    invest.holding(b, "World", "100")
+    names = []
+    for account in (a, b):
+        plan = plan_on(pages, account, "own")
+        with pages.db() as s:
+            names.append(s.get(FeePlan, plan).name)
+    assert names == ["Fernhill", "New plan"]
+
+
 def test_wrong_fees_are_refused(pages, invest):
     a, _ = pages.account("One", ISA)
     h = invest.holding(a, "World", "100")

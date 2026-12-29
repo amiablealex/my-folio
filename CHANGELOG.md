@@ -1,5 +1,11 @@
 # Changes
 
+## 0.6.1
+
+- Renaming a charging plan now changes its name in the account list straight
+  away. A new plan starts with the name of the account's provider.
+- The ISA mix on Investments hides when the filters leave out every ISA.
+
 ## 0.6.0
 
 - Fees: what each account costs a year, from its platform, its funds and roughly
