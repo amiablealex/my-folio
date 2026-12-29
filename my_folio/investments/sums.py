@@ -37,6 +37,26 @@ def total_by(rows, name_of):
     totals = defaultdict(int)
     for h, value in rows:
         totals[name_of(h)] += value
+    return as_bars(totals)
+
+
+def countries(rows, names):
+    """What the holdings are really in. Whatever isn't filled in says so, and a
+    split that comes to more than 100% is scaled back to it."""
+    totals = defaultdict(float)
+    for h, value in rows:
+        whole = sum(r.bp for r in h.regions)
+        for r in h.regions:
+            if r.bp:
+                totals[names[r.region_id]] += value * r.bp / max(FULL, whole)
+        if whole < FULL:
+            totals["Crypto" if h.kind == "Crypto" and not whole else UNSET] += (
+                value * (FULL - whole) / FULL
+            )
+    return as_bars({name: round(v) for name, v in totals.items() if round(v)})
+
+
+def as_bars(totals):
     ranked = sorted(totals.items(), key=lambda t: (-t[1], t[0]))
     biggest = max((v for _, v in ranked), default=0) or 1
     return [

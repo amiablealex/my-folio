@@ -1,5 +1,14 @@
 # Changes
 
+## 0.6.0
+
+- Fees: what each account costs a year, from its platform, its funds and roughly
+  what dealing costs. Pick a charging plan for each account from the main UK
+  platforms, checked in December 2026, then change it or make your own.
+- Countries: what each holding is in, typed or filled in from a kind of tracker
+  or another holding, and added up on the Investments overview.
+- Setup: the list of countries and regions.
+
 ## 0.5.0
 
 - Savings: a rate for each account, a maturity date and the rate after it for

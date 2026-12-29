@@ -4,10 +4,20 @@ from sqlalchemy import select
 from .. import money
 from ..book import Book, Plan, shows_holdings, title
 from ..db import db
-from ..models import Account, Holding, InvestmentCategory, IsaPaid, Setting
+from ..defaults import SPLITS
+from ..models import (
+    Account,
+    Holding,
+    HoldingRegion,
+    InvestmentCategory,
+    IsaPaid,
+    Region,
+    Setting,
+)
 from ..problem import Problem
 from ..web import back, get, last_place, undoable
-from .sums import FULL, KINDS, MOST_MONTHS, UNSET, Isa, Mix, current, total_by
+from .fees import Fees
+from .sums import FULL, KINDS, MOST_MONTHS, UNSET, Isa, Mix, countries, current, total_by
 
 bp = Blueprint("investments", __name__, url_prefix="/investments")
 
@@ -87,7 +97,13 @@ def page():
         bars=total_by(rows, name_of),
         mix=mix.by_category(),
         has_isa=bool(mix.holdings),
+        regions=countries(rows, {r.id: r.name for r in _regions()}),
+        fees=Fees(book, month, held, shown).summary(),
     )
+
+
+def _regions():
+    return db().scalars(select(Region).order_by(Region.position, Region.id)).all()
 
 
 @bp.get("/holdings")
@@ -95,9 +111,11 @@ def holdings():
     book = Book(db())
     month, held = current(book)
     shown, filters = _filters(held)
+    opened = request.args.get("open", type=int)
+    regions = {r.id: r.name for r in _regions()}
     rows = [
         {"h": h, "value": book.value(h, month) if book.held(h, month) else None,
-         "single": not shows_holdings(h.account)}
+         "single": not shows_holdings(h.account), "split": _biggest(h, regions)}
         for h in shown
     ]  # fmt: skip
     return render_template(
@@ -109,6 +127,11 @@ def holdings():
         filters=filters,
         rows=rows,
         kinds=KINDS,
+        regions=regions,
+        opened=opened,
+        shares={r.region_id: r.bp for h in shown if h.id == opened for r in h.regions},
+        splits=list(SPLITS),
+        filled=[h for h in held if h.regions],
         categories=db().scalars(
             select(InvestmentCategory).order_by(InvestmentCategory.position, InvestmentCategory.id)
         ).all(),
@@ -116,6 +139,12 @@ def holdings():
         new=session.pop("new_holding", None),
         title=title,
     )  # fmt: skip
+
+
+def _biggest(h, names):
+    """The largest part of a holding's split, for its row."""
+    top = max(h.regions, key=lambda r: r.bp, default=None)
+    return f"{names[top.region_id]} {money.box(top.bp)}%" if top and top.bp else None
 
 
 def _closed(account):
@@ -165,6 +194,39 @@ def edit(holding_id, field):
             raise Problem("Enter a target between 0 and 100.")
         h.target_bp = target
     db().commit()
+    return back()
+
+
+@bp.post("/holding/<int:holding_id>/region/<int:region_id>")
+def region(holding_id, region_id):
+    h, where = get(Holding, holding_id), get(Region, region_id)
+    typed = request.form.get("value", "").replace("%", "").strip()
+    share = money.parse(typed) if typed else 0
+    if not 0 <= share <= FULL:
+        raise Problem("Enter a share between 0 and 100.")
+    saved = db().get(HoldingRegion, (h.id, where.id))
+    if share:
+        db().merge(HoldingRegion(holding_id=h.id, region_id=where.id, bp=share))
+    elif saved:
+        db().delete(saved)
+    db().commit()
+    return back()
+
+
+@bp.post("/holding/<int:holding_id>/split")
+def split(holding_id):
+    """Fill in the whole split from a kind of tracker or another holding."""
+    h, value = get(Holding, holding_id), request.form.get("value", "")
+    if value in SPLITS:
+        first = {r.ready_made: r.id for r in _regions()}
+        new = {first[i]: p * 100 for i, p in enumerate(SPLITS[value]) if p and i in first}
+    else:
+        new = {r.region_id: r.bp for r in get(Holding, value).regions}
+    if value != str(h.id):
+        with undoable(f"{title(h)} countries filled in"):
+            h.regions.clear()
+            db().flush()
+            h.regions.extend(HoldingRegion(region_id=k, bp=bp) for k, bp in new.items())
     return back()
 
 

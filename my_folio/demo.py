@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from . import db as database
 from . import defaults
 from .budget.sums import Budget
+from .investments.fees import PERCENT
 from .models import (
     Account,
     AccountLabel,
@@ -19,8 +20,11 @@ from .models import (
     BudgetItem,
     Category,
     Checkin,
+    FeeBand,
+    FeePlan,
     Holding,
     HoldingLabel,
+    HoldingRegion,
     InvestmentCategory,
     IsaPaid,
     ItemPrice,
@@ -29,6 +33,7 @@ from .models import (
     Price,
     Provider,
     Rate,
+    Region,
     Unit,
 )
 from .money import add_months, month_end, this_month, twelfth, year_start
@@ -92,6 +97,22 @@ INVESTMENTS = {
     ("Old shares ISA", "House deposit fund"): ("Fund", "Global", None, None),
     ("Old shares ISA", "Emerging markets fund"): ("Fund", "Emerging markets", 15, 40),
     ("SIPP", "Global all-cap ETF"): ("ETF", "Global", None, 520),
+}
+# holding: the fund's own charge %, and what it's in
+FUNDS = {
+    "Global all-cap ETF": (0.19, "Global tracker"),
+    "UK all-share fund": (0.06, "UK tracker"),
+    "Clean energy ETF": (0.65, None),
+    "Chip makers ETF": (0.35, {"United States": 78, "Europe": 9, "Emerging markets": 13}),
+    "House deposit fund": (0.22, "Global tracker"),
+    "Emerging markets fund": (0.21, "Emerging markets tracker"),
+}
+# account: £ a year on dealing. The plan is made up too.
+DEALING = {"Shares ISA": 24, "SIPP": 12}
+PLANS = {
+    "Larch Invest": ([(250_000, 0.35), (None, 0.2)], 0.35, 45),
+    "Fernhill": ([(None, 0.25)], 0.25, None),
+    "Tern Pensions": ([(None, 0.3)], 0.3, 120),
 }
 # account: £ paid in by March 2026, then by November 2026
 ISA_PAID = {"Shares ISA": (5400, 3840), "Old shares ISA": (480, 320), "Fixed to 2027": (6000, 0)}
@@ -238,6 +259,32 @@ def fill(session, today=None):
             h.category = categories[category]
             h.target_bp = None if target is None else target * 100
             h.monthly = monthly and monthly * 100
+    regions = session.scalars(select(Region).order_by(Region.position)).all()
+    for h in holdings:
+        if h.name in FUNDS:
+            percent, split = FUNDS[h.name]
+            h.fee = round(percent * PERCENT)
+            if isinstance(split, str):
+                split = {r.name: p for r, p in zip(regions, defaults.SPLITS[split], strict=True)}
+            h.regions = [
+                HoldingRegion(region_id=r.id, bp=split[r.name] * 100)
+                for r in regions
+                if (split or {}).get(r.name)
+            ]
+    for account in accounts.values():
+        if account.provider and account.provider.name in PLANS:
+            name = account.provider.name
+            bands, shares, cap = PLANS[name]
+            account.fee_plan = FeePlan(
+                name=name,
+                bands=[
+                    FeeBand(up_to=end and end * 100, rate=round(p * PERCENT)) for end, p in bands
+                ],
+                share_rate=round(shares * PERCENT),
+                share_cap=cap and cap * 100,
+            )
+        if account.name in DEALING:
+            account.dealing = DEALING[account.name] * 100
     coin.kind, coin.category = "Crypto", categories["Crypto"]
     for name, amounts in ISA_PAID.items():
         for paid_by, amount in zip(("2026-03", "2026-11"), amounts, strict=True):

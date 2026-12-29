@@ -182,7 +182,9 @@ def test_wrong_figures_are_refused(pages, invest):
 # ── The page ─────────────────────────────────────────────────────────────
 
 
-def bars(page):
+def bars(page, card="Breakdown"):
+    """The names and amounts on one card's bars."""
+    page = page.split(f"<h2>{card}</h2>")[1].split("</section>")[0]
     found = re.findall(r'class="bg"><span class="el" title="([^"]*)".*?class="v">([^<]*)<', page)
     return {name: value for name, value in found}
 

@@ -10,6 +10,7 @@ from .models import (
     Holding,
     InvestmentCategory,
     Label,
+    Region,
     Setting,
     Strategy,
     TaxStatus,
@@ -80,12 +81,25 @@ INVESTMENTS = [
     "Company shares", "Crypto",
 ]  # fmt: skip
 
+REGIONS = ["United States", "United Kingdom", "Europe", "Japan", "Emerging markets", "Other"]
+# Whole percentages, in the order above. Global is the FTSE All-World index at
+# the end of October 2026: https://research.ftserussell.com
+SPLITS = {
+    "Global tracker": [63, 3, 10, 6, 10, 8],
+    "US tracker": [100, 0, 0, 0, 0, 0],
+    "UK tracker": [0, 100, 0, 0, 0, 0],
+    "Europe tracker, no UK": [0, 0, 100, 0, 0, 0],
+    "Japan tracker": [0, 0, 0, 100, 0, 0],
+    "Emerging markets tracker": [0, 0, 0, 0, 100, 0],
+}
+
 
 def ensure(session):
     _lists(session)
     _budget(session)
     _investments(session)
     _savings(session)
+    _regions(session)
 
 
 def _investments(session):
@@ -120,6 +134,15 @@ def _savings(session):
         elif cash and t.name != "Current account":
             t.page = "savings"
     session.add(Setting(key="savings", value="1"))
+    session.commit()
+
+
+def _regions(session):
+    if session.get(Setting, "regions"):
+        return
+    for i, name in enumerate(REGIONS):
+        session.add(Region(name=name, position=i, ready_made=i))
+    session.add(Setting(key="regions", value="1"))
     session.commit()
 
 

@@ -6,12 +6,16 @@
 {{ v.head("page", filters.query, total, whole, month) }}
 {% if not whole %}<section class="card narrow"><p>Investments show here once they have a balance.</p><div><a class="btn go" href="{{ url_for('checkin.latest') }}">Check-in</a></div></section>{% else %}
 {{ v.filter(filters, "page", by) }}
-<div class="g2{{ "" if has_isa else " alone" }}">
+<div class="g2"><div class="col">
 <section class="card"><div class="row btw"><div class="row nw base"><h2>Breakdown</h2>{% if by == "strategy" %}{{ ui.go(url_for("strategy.page"), "Strategy") }}{% elif by in ("kind", "category", "holding") %}{{ ui.go(url_for("investments.holdings", **filters.query), "Holdings") }}{% else %}{{ ui.go(url_for("setup.page"), "Setup") }}{% endif %}</div>
 <div class="seg wr" role="group" aria-label="Group by">{% for key, name in groupings.items() %}<a data-swap href="{{ url_for('investments.page', by=key, **filters.query) }}"{% if key == by %} class="on" aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</div></div>
 <div>{% for r in bars %}<div class="bg"><span class="el" title="{{ r.name }}">{{ r.name }}</span><div class="bar"><i style="width:{{ r.width }}%"></i></div><span class="r">{{ ui.amount(r.value, cls="b") }}</span><span class="n r soft">{{ r.percent }}%</span></div>{% endfor %}</div></section>
 {% if has_isa %}<section class="card"><div class="row nw base"><h2>ISA mix against target</h2>{{ ui.go(url_for("investments.rebalance"), "Rebalance" if mix else "Set targets") }}</div>
-{% if mix %}<div>{% for r in mix %}<div class="bg"><span class="el" title="{{ r.name }}">{{ r.name }}</span>{{ v.against(r.width, r.goal) }}<span class="n r b">{{ r.now|round|int }}%</span><span class="n r soft">{{ r.target|pc }}</span></div>{% endfor %}</div>{% endif %}</section>{% endif %}
+{% if mix %}<div>{% for r in mix %}<div class="bg"><span class="el" title="{{ r.name }}">{{ r.name }}</span>{{ v.against(r.width, r.goal) }}<span class="n r b">{{ r.now|round|int }}%</span><span class="n r soft">{{ r.target|pc }}</span></div>{% endfor %}</div>{% endif %}</section>{% endif %}</div>
+<div class="col"><section class="card"><div class="row nw base"><h2>Countries and regions</h2>{{ ui.go(url_for("investments.holdings", **filters.query), "Holdings") }}</div>
+<div>{% for r in regions %}<div class="bg"><span class="el" title="{{ r.name }}">{{ r.name }}</span><div class="bar"><i{% if r.name == "Not set" %} class="un"{% endif %} style="width:{{ r.width }}%"></i></div><span class="r">{{ ui.amount(r.value, cls="b") }}</span><span class="n r soft">{{ r.percent }}%</span></div>{% endfor %}</div></section>
+<section class="card"><div class="row btw"><div class="row nw base"><h2>Fees</h2>{{ ui.go(url_for("investments.fees", **filters.query), "Edit") }}</div><span>{{ ui.amount(fees.total, cls="b") }} /y <span class="n soft">{{ "%.2f"|format(fees.rate) }}%</span></span></div>
+<div>{% for r in fees.rows %}<div class="row btw nw fl"><span class="el">{{ r.account.name }}</span>{% if r.total or r.account.fee_plan_id %}<span>{{ ui.amount(r.total, cls="b") }} <span class="n soft pcw">{{ "%.2f"|format(r.rate) }}%</span></span>{% else %}<span class="soft">Not set</span>{% endif %}</div>{% endfor %}</div></section></div>
 </div>{% endif %}
 </div>
 {% endblock %}

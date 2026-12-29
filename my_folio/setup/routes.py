@@ -13,8 +13,10 @@ from ..models import (
     AssetClass,
     Balance,
     Holding,
+    HoldingRegion,
     InvestmentCategory,
     Provider,
+    Region,
     TaxStatus,
     Unit,
 )
@@ -30,6 +32,7 @@ LISTS = {
     "tax": (TaxStatus, "Tax statuses"),
     "unit": (Unit, "Units"),
     "category": (InvestmentCategory, "Investment categories"),
+    "region": (Region, "Countries and regions"),
 }
 BY_NAME = (Provider, Unit)  # the rest keep the order they were added in
 
@@ -56,6 +59,7 @@ def page():
         taxes=_in_order(TaxStatus),
         units=_in_order(Unit),
         categories=_in_order(InvestmentCategory),
+        regions=_in_order(Region),
         used=_used(),
     )
 
@@ -70,6 +74,7 @@ def _used():
         "tax": ids(AccountType.tax_id),
         "unit": ids(Holding.unit_id),
         "category": ids(Holding.category_id),
+        "region": ids(HoldingRegion.region_id),
     }
 
 
@@ -196,7 +201,7 @@ def delete_holding(holding_id):
 # ── Lists ────────────────────────────────────────────────────────────────
 
 
-@bp.post("/list/<any(provider,type,class,tax,unit,category):kind>")
+@bp.post("/list/<any(provider,type,class,tax,unit,category,region):kind>")
 def add_to_list(kind):
     model, _ = LISTS[kind]
     row = model(name=_list_name(kind, text(60, name="name")))
@@ -210,7 +215,7 @@ def add_to_list(kind):
     return back()
 
 
-@bp.post("/list/<any(provider,type,class,tax,unit,category):kind>/<int:row_id>/name")
+@bp.post("/list/<any(provider,type,class,tax,unit,category,region):kind>/<int:row_id>/name")
 def rename(kind, row_id):
     row = get(LISTS[kind][0], row_id)
     row.name = _list_name(kind, text(60))
@@ -249,7 +254,7 @@ def edit_class(row_id):
     return back()
 
 
-@bp.post("/list/<any(provider,type,class,tax,unit,category):kind>/<int:row_id>/delete")
+@bp.post("/list/<any(provider,type,class,tax,unit,category,region):kind>/<int:row_id>/delete")
 def remove_from_list(kind, row_id):
     row = get(LISTS[kind][0], row_id)
     if row.id in _used()[kind]:

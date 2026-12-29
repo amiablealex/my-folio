@@ -87,6 +87,47 @@ class AccountType(Base):
     tax: Mapped[TaxStatus] = relationship()
 
 
+class Region(Base):
+    """A country or group of countries, for what investments are really in."""
+
+    __tablename__ = "regions"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+    position: Mapped[int] = mapped_column(default=0)
+    ready_made: Mapped[int | None]  # which figure in defaults.SPLITS is for this one
+
+
+class FeePlan(Base):
+    """How a platform charges. Rates are in thousandths of a percent, so 0.35%
+    is 350, and the rest are pence a year. Empty means there isn't one."""
+
+    __tablename__ = "fee_plans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    share_rate: Mapped[int] = mapped_column(default=0)  # shares, ETFs and trusts
+    share_cap: Mapped[int | None]
+    flat: Mapped[int | None]
+    lowest: Mapped[int | None]
+    highest: Mapped[int | None]
+    whole: Mapped[bool] = mapped_column(default=False)  # one charge across its accounts
+
+    bands: Mapped[list["FeeBand"]] = relationship(
+        order_by="FeeBand.up_to.is_(None), FeeBand.up_to, FeeBand.id",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+
+class FeeBand(Base):
+    """The rate on the part of the funds up to an amount. The last has no end."""
+
+    __tablename__ = "fee_bands"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    plan_id: Mapped[int] = mapped_column(ForeignKey("fee_plans.id", ondelete="CASCADE"))
+    up_to: Mapped[int | None]  # pence
+    rate: Mapped[int]
+
+
 class Account(Base):
     __tablename__ = "accounts"
     __table_args__ = (CheckConstraint("share_bp BETWEEN 1 AND 10000", name="share"),)
@@ -100,9 +141,12 @@ class Account(Base):
     after_bp: Mapped[int | None]  # the rate once it has matured
     matched: Mapped[bool] = mapped_column(default=False, server_default="0")  # against 0% cards
     card_limit: Mapped[int | None]  # a card's credit limit, in pence
+    fee_plan_id: Mapped[int | None] = mapped_column(ForeignKey("fee_plans.id", ondelete="SET NULL"))
+    dealing: Mapped[int | None]  # roughly what buying and selling costs a year, in pence
     position: Mapped[int] = mapped_column(default=0)
 
     provider: Mapped[Provider | None] = relationship()
+    fee_plan: Mapped[FeePlan | None] = relationship()
     type: Mapped[AccountType] = relationship()
     holdings: Mapped[list["Holding"]] = relationship(
         back_populates="account",
@@ -137,12 +181,29 @@ class Holding(Base):
     )
     target_bp: Mapped[int | None]  # its share of the ISA mix: 1250 = 12.5%
     monthly: Mapped[int | None]  # pence paid in each month
+    fee: Mapped[int | None]  # the fund's own yearly charge, in thousandths of a percent
     position: Mapped[int] = mapped_column(default=0)
 
     account: Mapped[Account] = relationship(back_populates="holdings")
     own_class: Mapped[AssetClass | None] = relationship()
     category: Mapped[InvestmentCategory | None] = relationship()
+    regions: Mapped[list["HoldingRegion"]] = relationship(
+        lazy="selectin", cascade="all, delete-orphan", passive_deletes=True
+    )
     unit: Mapped[Unit | None] = relationship()
+
+
+class HoldingRegion(Base):
+    """How much of a holding is in a region, in hundredths of a percent."""
+
+    __tablename__ = "holding_regions"
+    holding_id: Mapped[int] = mapped_column(
+        ForeignKey("holdings.id", ondelete="CASCADE"), primary_key=True
+    )
+    region_id: Mapped[int] = mapped_column(
+        ForeignKey("regions.id", ondelete="CASCADE"), primary_key=True
+    )
+    bp: Mapped[int]
 
 
 class Checkin(Base):
