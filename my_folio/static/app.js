@@ -60,6 +60,7 @@ const replaceAll = (next, { focus, added } = {}) => {
   const target = $("[data-focus]", main) || (id && document.getElementById(id)) ||
     (link && $$("a[data-swap]", main).find((a) => a.getAttribute("href") === link));
   target?.focus({ preventScroll: true });
+  if (target?.matches("[data-focus]")) target.select?.();
   scrollTo(scrollX, down);
   if (added) { // something new to name: go straight to it
     const box = $$(added, main).pop();
@@ -117,6 +118,8 @@ const send = (url, data, how = {}) => (queue = queue.then(async () => {
 
 // ── Boxes that save themselves ──────────────────────────────────────────
 document.addEventListener("input", (e) => {
+  const twin = document.getElementById(e.target.dataset.twin);
+  if (twin) twin.value = e.target.value; // a slider and its number move together
   if (!e.target.matches("[data-save]")) return;
   e.target.dataset.typing = "1";
   e.target.removeAttribute("aria-invalid");
@@ -180,6 +183,8 @@ document.addEventListener("click", (e) => {
     const row = hit.parentElement;
     dress();
     $(uncovered ? "[data-figure]" : "[data-cover]", row).focus();
+  } else if ((hit = on("[data-menu]"))) {
+    hit.setAttribute("aria-expanded", $(".nav").classList.toggle("open"));
   } else if (on("[data-hide]")) {
     const hidden = root.classList.toggle("priv");
     try { localStorage.setItem("hide", hidden ? "1" : "0"); } catch (err) {}
@@ -187,7 +192,7 @@ document.addEventListener("click", (e) => {
   }
 });
 
-// On a phone the account list starts folded.
+// On a phone the account list and the filters start folded.
 const acc = $(".acc");
 if (acc && matchMedia("(max-width: 720px)").matches) acc.open = false;
 dress();

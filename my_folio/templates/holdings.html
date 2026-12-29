@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "_investments.html" as v with context %}
+{% block title %}Holdings · my-folio{% endblock %}
+{% block main %}
+<div class="wrap">
+{{ v.head("holdings", filters.query, total, whole, month) }}
+{{ v.filter(filters, "holdings") }}
+<section class="card">
+{% if rows %}<div><div class="hl hd"><span>Holding</span><span>Account</span><span>Kind</span><span class="row nw base">Category {{ ui.go(url_for("setup.page", _anchor="categories"), "Edit") }}</span><span class="r">Monthly</span><span class="r">Value</span></div>
+{% for r in rows %}{% set h = r.h %}<div class="hl">
+{% if r.single %}<span class="el">{{ title(h) }}</span>{% else %}{{ ui.save("name-%d"|format(h.id), url_for("setup.edit_holding", holding_id=h.id, field="name"), h.name, "Holding name", cls="q p0", extra='maxlength="60"' ~ (" data-focus" if h.id == new else "")) }}{% endif %}
+<span class="el soft">{{ h.account.type.name if r.single else h.account.name }}</span>
+<select class="in q{{ '' if h.kind else ' em' }}" id="kind-{{ h.id }}" data-save="{{ url_for('investments.edit', holding_id=h.id, field='kind') }}" aria-label="{{ title(h) }} kind"><option value="">Kind</option>{% for k in kinds %}<option{% if k == h.kind %} selected{% endif %}>{{ k }}</option>{% endfor %}</select>
+<select class="in q{{ '' if h.category_id else ' em' }}" id="category-{{ h.id }}" data-save="{{ url_for('investments.edit', holding_id=h.id, field='category') }}" aria-label="{{ title(h) }} category"><option value="">Category</option>{% for c in categories %}<option value="{{ c.id }}"{% if c.id == h.category_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+<span class="pm">{{ v.monthly(h, "q") }}</span>
+<span class="r">{% if r.value is not none %}{{ ui.amount(r.value, cls="b") }}{% endif %}</span></div>{% endfor %}
+<div class="hl b sumline"><span>Total</span><span></span><span></span><span></span><span class="r" id="monthly-total" data-part>{{ ui.private("£" ~ monthly|box) }}</span><span class="r">{{ ui.amount(total) }}</span></div></div>
+{% elif not into %}<p>Add an account that has holdings, such as an S&amp;S ISA.</p><div><a class="btn go" href="{{ url_for('setup.page') }}">Setup</a></div>{% endif %}
+{% if into %}<div><select class="in w170" id="add-holding" data-save="{{ url_for('investments.add_holding') }}" data-whole aria-label="Add a holding to an account"><option value="">+ Holding in…</option>{% for a in into %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></div>{% endif %}
+</section>
+</div>
+{% endblock %}

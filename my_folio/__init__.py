@@ -69,6 +69,7 @@ def create_app(**overrides):
     from .budget.routes import bp as budget_bp
     from .checkin.routes import bp as checkin_bp
     from .cli import register_cli
+    from .investments.routes import bp as investments_bp
     from .main.routes import bp as main_bp
     from .settings.routes import bp as settings_bp
     from .setup.routes import bp as setup_bp
@@ -80,6 +81,7 @@ def create_app(**overrides):
         main_bp,
         checkin_bp,
         budget_bp,
+        investments_bp,
         strategy_bp,
         setup_bp,
         settings_bp,
@@ -94,6 +96,7 @@ def create_app(**overrides):
         box=money.box,
         short_day=money.short_day,
         year_name=money.year_name,
+        pc=lambda share: f"{round(share, 1):g}%",
         prev_month=lambda m: money.add_months(m, -1),
     )
     app.jinja_env.globals.update(version=VERSION, demo=app.config["DEMO"])

@@ -55,6 +55,16 @@ class AssetClass(Base):
     __tablename__ = "asset_classes"
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(unique=True)
+    invested: Mapped[bool] = mapped_column(default=False, server_default="0")
+    position: Mapped[int] = mapped_column(default=0)
+
+
+class InvestmentCategory(Base):
+    """What an investment is in, such as Global or Bonds."""
+
+    __tablename__ = "investment_categories"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
     position: Mapped[int] = mapped_column(default=0)
 
 
@@ -69,6 +79,7 @@ class AccountType(Base):
     tax_id: Mapped[int] = mapped_column(ForeignKey("tax_statuses.id"))
     has_holdings: Mapped[bool] = mapped_column(default=False)
     owed: Mapped[bool] = mapped_column(default=False)  # a debt: taken off the total
+    isa: Mapped[bool] = mapped_column(default=False, server_default="0")
     position: Mapped[int] = mapped_column(default=0)
 
     asset_class: Mapped[AssetClass] = relationship()
@@ -102,6 +113,7 @@ class Holding(Base):
 
     From sold_month on it is gone, but the months before keep their figures.
     With a unit, such as BTC, its amount is a quantity rather than pounds.
+    One with a target is part of the ISA mix, even if the target is 0%.
     """
 
     __tablename__ = "holdings"
@@ -114,10 +126,17 @@ class Holding(Base):
     class_id: Mapped[int | None] = mapped_column(ForeignKey("asset_classes.id"))
     unit_id: Mapped[int | None] = mapped_column(ForeignKey("units.id"))
     sold_month: Mapped[str | None]
+    kind: Mapped[str | None]  # Fund, ETF, Share...
+    category_id: Mapped[int | None] = mapped_column(
+        ForeignKey("investment_categories.id", ondelete="SET NULL")
+    )
+    target_bp: Mapped[int | None]  # its share of the ISA mix: 1250 = 12.5%
+    monthly: Mapped[int | None]  # pence paid in each month
     position: Mapped[int] = mapped_column(default=0)
 
     account: Mapped[Account] = relationship(back_populates="holdings")
     own_class: Mapped[AssetClass | None] = relationship()
+    category: Mapped[InvestmentCategory | None] = relationship()
     unit: Mapped[Unit | None] = relationship()
 
 
@@ -154,6 +173,18 @@ class Price(Base):
         ForeignKey("units.id", ondelete="CASCADE"), primary_key=True
     )
     price: Mapped[int]
+
+
+class IsaPaid(Base):
+    """Paid into an ISA from the start of the tax year to the end of a month, as
+    typed. Later months add the monthly payments to the last one."""
+
+    __tablename__ = "isa_paid"
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    month: Mapped[str] = mapped_column(primary_key=True)
+    pence: Mapped[int]
 
 
 class Correction(Base):

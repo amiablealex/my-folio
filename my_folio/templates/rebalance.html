@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% import "_investments.html" as v with context %}
+{% block title %}Rebalance · my-folio{% endblock %}
+{% block main %}
+{% set change = mix.new != mix.paying %}
+<div class="wrap">
+{{ v.head("rebalance", {}, mix.total if mix.funds else None, mix.total, mix.month) }}
+<section class="card">
+{% if not mix.holdings %}<p>Add an S&amp;S ISA and its holdings first.</p><div><a class="btn go" href="{{ url_for('setup.page') }}">Setup</a></div>{% else %}
+{% if mix.funds %}<div class="row btw"><div class="row plan"><label class="row nw">Monthly £{{ ui.save("plan-monthly", url_for("investments.plan", field="monthly"), mix.monthly|box, "Monthly amount to invest", cls="num amount w84", extra='inputmode="decimal"') }}</label>
+<div class="row nw"><span>Over</span><input type="range" id="plan-slide" min="1" max="36" value="{{ [mix.months, 36]|min }}" data-twin="plan-months" data-save="{{ url_for('investments.plan', field='months') }}" aria-label="Months">{{ ui.save("plan-months", url_for("investments.plan", field="months"), mix.months, "Number of months", cls="num w46", extra='inputmode="numeric"') }}<span>months</span></div></div>
+<div class="row" id="gap" data-part>{% if mix.targets|sum %}<span title="The furthest any fund is from its target"><span class="soft">Biggest gap</span> <span class="b n">{{ mix.gap(mix.now)|round(1) }}% → {{ mix.gap(mix.after)|round(1) }}%</span></span>{% endif %}{% if change and mix.new|sum %}<button class="btn go" type="button" data-post="{{ url_for('investments.use_new') }}">Save new amounts</button>{% endif %}</div></div>
+<div><div class="rb hd"><span>Holding</span><span>Now, against target</span><span class="r">Now</span><span class="r">Target %</span><span class="r">After</span><span class="r">Paying</span><span class="r">New</span><span></span></div>
+{% for r in mix.rows %}{% set h = r.h %}<div class="rb"><span class="el nm">{{ title(h) }} <span class="soft s">{{ h.account.name }}</span></span>
+<div class="bx2" id="bar-{{ h.id }}" data-part>{{ v.against(r.width, r.goal) }}</div>
+<span class="n r" data-l="Now">{{ r.now|round(1) }}%</span>
+<label data-l="Target %">{{ ui.save("target-%d"|format(h.id), url_for("investments.edit", holding_id=h.id, field="target"), h.target_bp|box, title(h) ~ " target %", cls="num", extra='inputmode="decimal"') }}</label>
+<span class="n r" data-l="After" id="after-{{ h.id }}"><span id="after-n-{{ h.id }}" data-part>{{ r.after|round(1) }}%</span></span>
+<label data-l="Paying">{{ v.monthly(h) }}</label>
+<span class="r" data-l="New"><span id="new-{{ h.id }}" data-part>{{ ui.private("£" ~ r.new|box, "b " ~ ("soft" if r.new == r.paying else "ok" if r.new > r.paying else "hot")) }}</span></span>
+<button class="btn x" type="button" data-post="{{ url_for('investments.leave', holding_id=h.id) }}" aria-label="Take {{ title(h) }} out of the mix" title="Take out of the mix">×</button></div>{% endfor %}
+{% set targets = mix.targets|sum %}<div class="rb b sumline"><span class="nm">Total</span><span class="bx2"></span><span></span><span class="n r p8" data-l="Target %"><span id="sum-target" data-part><span{% if targets != full %} class="hot"{% endif %}>{{ targets|box }}%</span></span></span><span></span><span class="r p8" data-l="Paying"><span id="sum-paying" data-part>{{ ui.private("£" ~ mix.paying|sum|box) }}</span></span><span class="r" data-l="New"><span id="sum-new" data-part>{{ ui.private("£" ~ mix.new|sum|box) }}</span></span><span></span></div></div>{% endif %}
+{% if mix.others %}<div class="row"><select class="in w170" id="add-fund" data-save="{{ url_for('investments.join') }}" data-whole aria-label="Add a holding to the mix"><option value="">+ Holding</option>{% for h in mix.others %}<option value="{{ h.id }}">{{ title(h) }}, {{ h.account.name }}</option>{% endfor %}</select>{% if not mix.funds %}<span class="soft">Choose the ISA holdings that have a target.</span>{% endif %}</div>{% endif %}
+{% endif %}
+</section>
+</div>
+{% endblock %}

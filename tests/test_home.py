@@ -43,7 +43,7 @@ def test_every_split_adds_up_to_the_total(pages):
     for by in ("strategy", "class", "type", "provider", "tax"):
         page = pages.get(f"/?month=2026-06&by={by}").text
         assert f'data-tip="Jun 2026  {pounds(total)}"' in page
-        card = page[page.index("Where it sits") : page.index("Coming up")]
+        card = page[page.index("Where it sits") : page.index("ISA allowance")]
         values = [
             int(v.replace("−", "-").replace("£", "").replace(",", ""))
             for v in re.findall(r'class="v">([^<]+)<', card)

@@ -1,10 +1,14 @@
 """What a new login starts with. All of it can be changed or removed."""
 
+from sqlalchemy import select
+
 from .models import (
     AccountType,
     AssetClass,
     BudgetItem,
     Category,
+    Holding,
+    InvestmentCategory,
     Label,
     Setting,
     Strategy,
@@ -70,9 +74,37 @@ CATEGORIES = [
 ]  # fmt: skip
 
 
+INVESTED = ["Stocks and funds", "Company shares", "Crypto"]
+INVESTMENTS = [
+    "Global", "UK", "US", "Europe", "Emerging markets", "Value", "Themes", "Bonds",
+    "Company shares", "Crypto",
+]  # fmt: skip
+
+
 def ensure(session):
     _lists(session)
     _budget(session)
+    _investments(session)
+
+
+def _investments(session):
+    """Also runs once for a login made before investments were added, so it goes
+    by what is there rather than by the lists above."""
+    if session.get(Setting, "investments"):
+        return
+    types = session.scalars(select(AccountType)).all()
+    for t in types:
+        t.isa = "ISA" in t.name
+    used = {t.class_id for t in types if t.has_holdings}
+    for c in session.scalars(select(AssetClass)):
+        c.invested = c.name in INVESTED or c.id in used
+    for i, name in enumerate(INVESTMENTS):
+        session.add(InvestmentCategory(name=name, position=i))
+    for h in session.scalars(select(Holding)):
+        if (h.own_class or h.account.type.asset_class).name == "Crypto":
+            h.kind = "Crypto"
+    session.add(Setting(key="investments", value="1"))
+    session.commit()
 
 
 def _budget(session):

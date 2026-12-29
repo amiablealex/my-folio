@@ -37,12 +37,19 @@
 </div>{% endfor %}</div>
 </details>
 </div></div>
-<div class="wrap{{ " g2" if coming }}">
-<section class="card{{ "" if coming else " narrow" }}">
+<div class="wrap{{ " g2" if coming or isa }}">
+<section class="card{{ "" if coming or isa else " narrow" }}">
 <div class="row btw"><div class="row nw base"><h2>Where it sits</h2>{% if by == "strategy" %}{{ ui.go(url_for('strategy.page'), "Strategy") }}{% else %}{{ ui.go(url_for('setup.page'), "Setup") }}{% endif %}</div><div class="seg wr" role="group" aria-label="Group by">{% for key, name in groupings.items() %}<a data-swap href="{{ url_for('main.home', by=key, month=month, year=None if chart.year else 'all') }}"{% if key == by %} class="on" aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</div></div>
 {% for r in sits %}<div class="sit"><div class="row btw nw"><span class="el"><span class="b">{{ r.name }}</span>{% if r.detail %} <span class="soft s">{{ r.detail }}</span>{% endif %}</span><span class="n">{{ ui.amount(r.value, cls="b") }}{% if r.percent is not none %} <span class="soft s pc">{{ r.percent }}%</span>{% else %} <span class="pc"></span>{% endif %}</span></div><div class="bar"><i{% if r.value < 0 %} class="neg"{% endif %} style="width:{{ r.width }}%"></i></div></div>{% endfor %}
 </section>
+{% if coming or isa %}<div class="col">
+{% if isa %}<section class="card"><div class="row btw nw"><div class="row nw base"><h2>ISA allowance {{ isa.year|year_name }}</h2>{% if isa.current %}{{ ui.go(url_for("investments.rebalance"), "Rebalance") }}{% endif %}</div><label class="row nw gap2"><span class="soft">£</span>{{ ui.save("isa-allowance", url_for("investments.isa_allowance", year=isa.year), isa.allowance|box, "ISA allowance for the year", cls="q num w70", extra='inputmode="decimal"') }}</label></div>
+<div class="col gap6" id="isa-sum" data-part><div class="pseg" aria-hidden="true"><i class="k-paid" style="width:{{ isa.paid_width }}%"></i>{% if isa.planned %}<i class="k-plan" style="width:{{ isa.planned_width }}%"></i>{% endif %}</div>
+<div class="row keys"><span class="row nw"><i class="dot k-paid"></i>Paid in {{ ui.amount(isa.paid, cls="b") }}</span>{% if isa.current %}<span class="row nw"><i class="dot k-plan"></i>To come {{ ui.amount(isa.planned, cls="b") }}</span>{% endif %}<span class="row nw"><i class="dot k-left"></i>{% if isa.left < 0 %}<span class="hot">Over by</span> {{ ui.amount(-isa.left, cls="b hot") }}{% else %}{{ "Left" if isa.current else "Unused" }} {{ ui.amount(isa.left, cls="b") }}{% endif %}</span></div></div>
+<div><div class="ir hd"><span></span><span class="r">Paid in</span>{% if isa.current %}<span class="r">Monthly</span>{% endif %}</div>
+{% for r in isa.rows %}{% set a = r.account %}<div class="ir"><span class="el">{{ a.name }}</span>{{ ui.save("isa-paid-%d"|format(a.id), url_for("investments.isa_paid", year=isa.year, account_id=a.id), r.paid|box if r.typed else "", a.name ~ " paid in this tax year", cls="q num amount", hint=(r.paid or 0)|box, extra='inputmode="decimal" title="Paid in since 6 April"') }}{% if isa.current %}{% if r.single %}{{ ui.save("isa-monthly-%d"|format(a.id), url_for("investments.edit", holding_id=r.single.id, field="monthly"), r.monthly|box if r.monthly else "", a.name ~ " monthly", cls="q num amount", hint="0", extra='inputmode="decimal"') }}{% else %}<span class="r p8" title="Set for each holding">{{ ui.private("£" ~ r.monthly|box) }}</span>{% endif %}{% endif %}</div>{% endfor %}</div></section>{% endif %}
 {% if coming %}<section class="card tight"><div class="row nw base"><h2>Coming up</h2>{{ ui.go(url_for("budget.renewals"), "Renewals") }}</div><div>{% for c in coming %}<a class="row nw next" href="{{ url_for('budget.page', open=c.item.category_id, year=c.year) }}"><span class="n soft when">{{ c.day|short_day }}</span><span class="el">{{ c.item.name }} renews</span>{% if c.price %}<span class="grow r">{{ ui.amount(c.price) }}{% if not c.item.yearly %} <span class="s soft">/m</span>{% endif %}</span>{% endif %}</a>{% endfor %}</div></section>{% endif %}
+</div>{% endif %}
 </div>
 {% endif %}
 {% endblock %}

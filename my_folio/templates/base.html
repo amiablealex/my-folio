@@ -20,13 +20,15 @@
 <div class="side">
 <div class="brand">my-folio{% if demo %} <span class="demo">Demo</span>{% endif %}</div>
 <nav class="nav" aria-label="Main">
-{% macro tab(endpoint, name, icon) %}<a href="{{ url_for(endpoint) }}"{% if request.blueprint == endpoint.split(".")[0] %} class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>{{ name }}{% if due and endpoint == "checkin.latest" %}<span class="tag" title="Not finished yet">{{ due }}</span>{% endif %}</a>{% endmacro %}
+{% macro tab(endpoint, name, icon, extra=False) %}{% set here = request.blueprint == endpoint.split(".")[0] %}<a href="{{ url_for(endpoint) }}" class="{{ "ex" if extra }}{{ " on" if here }}"{% if here %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>{{ name }}{% if due and endpoint == "checkin.latest" %}<span class="tag" title="Not finished yet">{{ due }}</span>{% endif %}</a>{% endmacro %}
 {{ tab("main.home", "Net worth", "M3 17l6-6 4 4 8-9M15 6h6v6") }}
 {{ tab("checkin.latest", "Check-in", "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4") }}
 {{ tab("budget.page", "Budget", "M4 5h16M4 12h10M4 19h6") }}
-{{ tab("strategy.page", "Strategy", "M6 21V4h11l-2 4 2 4H6") }}
-{{ tab("setup.page", "Setup", "M4 11h16v9H4zM2 11l10-7 10 7M9 15h6") }}
-{{ tab("settings.page", "Settings", "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5") }}
+{{ tab("investments.page", "Investments", "M5 20v-8M12 20V4M19 20v-5") }}
+{{ tab("strategy.page", "Strategy", "M6 21V4h11l-2 4 2 4H6", True) }}
+{{ tab("setup.page", "Setup", "M4 11h16v9H4zM2 11l10-7 10 7M9 15h6", True) }}
+{{ tab("settings.page", "Settings", "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5", True) }}
+<button class="more{{ " on" if request.blueprint in ("strategy", "setup", "settings") }}" type="button" data-menu aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>More</button>
 </nav>
 <form class="usr" id="sign-out" method="post" action="{{ url_for('auth.sign_out') }}">{{ ui.csrf() }}<span class="b el">{{ g.person.name }}</span><button>Sign out</button></form>
 </div>

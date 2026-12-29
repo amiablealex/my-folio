@@ -1,5 +1,18 @@
 # Changes
 
+## 0.4.0
+
+- Investments: everything invested, across accounts and providers, split by
+  provider, type, account, holding, kind, category or strategy, with filters.
+- Holdings: a kind, a category and a monthly payment for each.
+- Rebalance: targets for the ISA holdings you choose, and the monthly payments
+  that would bring them closest over a number of months, without selling.
+- ISA allowance on Net worth: paid in, to come and left. Paid in goes up by your
+  monthly payments until you type a new figure.
+- Setup: which account types are ISAs, which asset classes are investments, and
+  a list of investment categories.
+- On a phone, Strategy, Setup and Settings are now under More.
+
 ## 0.3.0
 
 The budget, for each financial year from April to March.

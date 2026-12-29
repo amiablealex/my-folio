@@ -21,6 +21,8 @@ from .models import (
     Checkin,
     Holding,
     HoldingLabel,
+    InvestmentCategory,
+    IsaPaid,
     ItemPrice,
     Label,
     Pot,
@@ -68,7 +70,20 @@ HOLDINGS = [
     ("Flat", None, 265000, 0, 0.0015, 0, None),
     ("Flat mortgage", None, 181000, -610, 0, 0, None),
     ("Balance transfer", None, 4200, -150, 0, 6, None),
+    ("Old shares ISA", "Emerging markets fund", 1900, 40, 0.0055, 0, None),
 ]
+# account, holding: kind, category, ISA target %, £ a month
+INVESTMENTS = {
+    ("Shares ISA", "Global all-cap ETF"): ("ETF", "Global", 65, 400),
+    ("Shares ISA", "UK all-share fund"): ("Fund", "UK", 10, 80),
+    ("Shares ISA", "Clean energy ETF"): ("ETF", "Themes", None, None),
+    ("Shares ISA", "Chip makers ETF"): ("ETF", "Themes", 10, 80),
+    ("Old shares ISA", "House deposit fund"): ("Fund", "Global", None, None),
+    ("Old shares ISA", "Emerging markets fund"): ("Fund", "Emerging markets", 15, 40),
+    ("SIPP", "Global all-cap ETF"): ("ETF", "Global", None, 520),
+}
+# account: £ paid in by March 2026, then by November 2026
+ISA_PAID = {"Shares ISA": (5400, 3840), "Old shares ISA": (480, 320), "Fixed to 2027": (6000, 0)}
 # name, kind, monthly £ from April 2025, then from April 2026
 PAY = [("Salary", 3700, 3900), ("Pension", 185, 195), ("Income tax", 494, 531.50),
        ("National Insurance", 196.60, 212.60)]  # fmt: skip
@@ -205,6 +220,19 @@ def fill(session, today=None):
             label_id=labels["3. Goals"].id,
         )  # fmt: skip
     )
+    categories = named(InvestmentCategory)
+    for h in holdings:
+        if found := INVESTMENTS.get((h.account.name, h.name)):
+            h.kind, category, target, monthly = found
+            h.category = categories[category]
+            h.target_bp = None if target is None else target * 100
+            h.monthly = monthly and monthly * 100
+    coin.kind, coin.category = "Crypto", categories["Crypto"]
+    for name, amounts in ISA_PAID.items():
+        for paid_by, amount in zip(("2026-03", "2026-11"), amounts, strict=True):
+            if paid_by <= this_month(today):
+                row = IsaPaid(account_id=accounts[name].id, month=paid_by, pence=amount * 100)
+                session.add(row)
     chips = next(h for h in holdings if h.name == "Chip makers ETF")
     chips.own_class = classes["Stocks and funds"]
 

@@ -4,6 +4,7 @@ from .. import money, web
 from ..book import Book, Plan, asset_class
 from ..budget.sums import Budget
 from ..db import db
+from ..investments.sums import Isa
 from ..models import Account
 
 bp = Blueprint("main", __name__)
@@ -43,7 +44,16 @@ def home():
         listed=len(listed),
         ticked=sum(a.counted for a in listed),
         coming=Budget(db()).coming_up(),
+        isa=_isa(book, picture),
     )
+
+
+def _isa(book, picture):
+    """The allowance for the year on the chart. The last year on it gives way to
+    the current one, which may not have a finished month yet."""
+    now = money.year_start(book.now)
+    isa = Isa(db(), book, picture["year"] if picture["after"] else now)
+    return isa.summary() if isa.rows else None
 
 
 @bp.post("/count")

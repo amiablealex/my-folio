@@ -13,6 +13,7 @@ from ..models import (
     AssetClass,
     Balance,
     Holding,
+    InvestmentCategory,
     Provider,
     TaxStatus,
     Unit,
@@ -28,6 +29,7 @@ LISTS = {
     "class": (AssetClass, "Asset classes"),
     "tax": (TaxStatus, "Tax statuses"),
     "unit": (Unit, "Units"),
+    "category": (InvestmentCategory, "Investment categories"),
 }
 BY_NAME = (Provider, Unit)  # the rest keep the order they were added in
 
@@ -53,6 +55,7 @@ def page():
         classes=_in_order(AssetClass),
         taxes=_in_order(TaxStatus),
         units=_in_order(Unit),
+        categories=_in_order(InvestmentCategory),
         used=_used(),
     )
 
@@ -66,6 +69,7 @@ def _used():
         "class": ids(AccountType.class_id) | ids(Holding.class_id),
         "tax": ids(AccountType.tax_id),
         "unit": ids(Holding.unit_id),
+        "category": ids(Holding.category_id),
     }
 
 
@@ -192,7 +196,7 @@ def delete_holding(holding_id):
 # ── Lists ────────────────────────────────────────────────────────────────
 
 
-@bp.post("/list/<any(provider,type,class,tax,unit):kind>")
+@bp.post("/list/<any(provider,type,class,tax,unit,category):kind>")
 def add_to_list(kind):
     model, _ = LISTS[kind]
     row = model(name=_list_name(kind, text(60, name="name")))
@@ -206,7 +210,7 @@ def add_to_list(kind):
     return back()
 
 
-@bp.post("/list/<any(provider,type,class,tax,unit):kind>/<int:row_id>/name")
+@bp.post("/list/<any(provider,type,class,tax,unit,category):kind>/<int:row_id>/name")
 def rename(kind, row_id):
     row = get(LISTS[kind][0], row_id)
     row.name = _list_name(kind, text(60))
@@ -214,7 +218,7 @@ def rename(kind, row_id):
     return back()
 
 
-@bp.post("/list/type/<int:row_id>/<any(class,tax,holdings,owed):field>")
+@bp.post("/list/type/<int:row_id>/<any(class,tax,holdings,owed,isa):field>")
 def edit_type(row_id, field):
     row = get(AccountType, row_id)
     value = request.form.get("value")
@@ -228,13 +232,22 @@ def edit_type(row_id, field):
             for account in db().scalars(select(Account).where(Account.type_id == row.id)):
                 if not account.holdings:
                     account.holdings.append(Holding(name=account.name))
+    elif field == "isa":
+        row.isa = value == "1"
     else:
         row.owed = value == "1"
     db().commit()
     return back()
 
 
-@bp.post("/list/<any(provider,type,class,tax,unit):kind>/<int:row_id>/delete")
+@bp.post("/list/class/<int:row_id>/invested")
+def edit_class(row_id):
+    get(AssetClass, row_id).invested = request.form.get("value") == "1"
+    db().commit()
+    return back()
+
+
+@bp.post("/list/<any(provider,type,class,tax,unit,category):kind>/<int:row_id>/delete")
 def remove_from_list(kind, row_id):
     row = get(LISTS[kind][0], row_id)
     if row.id in _used()[kind]:
