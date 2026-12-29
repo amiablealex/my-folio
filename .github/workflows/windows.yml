@@ -26,16 +26,18 @@ jobs:
         with:
           python-version: "3.13"
 
+      - run: pip install -r windows/requirements.txt -r requirements-dev.txt
+
       - name: Check the tag matches version.py
         id: version
         run: |
           $version = python -c "from my_folio.version import VERSION; print(VERSION)"
+          if (-not $version) { throw "Couldn't read version.py" }
           if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$version") {
             throw "The tag is $env:GITHUB_REF_NAME but version.py says $version"
           }
           "version=$version" >> $env:GITHUB_OUTPUT
 
-      - run: pip install -r windows/requirements.txt -r requirements-dev.txt
       - run: pytest -q
 
       - name: Build the program

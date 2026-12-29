@@ -84,7 +84,9 @@ def window(folder, note):
                     break
             time.sleep(20)  # long enough to see whether it tries to reach anything
             # Not evaluate_js: that needs eval, which the pages don't allow.
-            seen.append(w.run_js("document.body.innerText") or "")
+            seen.append(w.run_js("document.body.innerText") or "nothing")
+        except Exception:
+            seen.append(traceback.format_exc())
         finally:
             w.destroy()
 
@@ -92,7 +94,7 @@ def window(folder, note):
     desktop.stop()
     note(f"The window asked for {', '.join(dict.fromkeys(asked)) or 'nothing'}")
     assert "/new-login" in asked and "/static/app.js" in asked  # noqa: S101
-    assert "New login" in seen[0], seen  # noqa: S101
+    assert "New login" in seen[0], seen[0]  # noqa: S101
     note("It showed the first page, then closed")
 
 
