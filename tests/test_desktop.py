@@ -3,6 +3,7 @@
 import hashlib
 import io
 import json
+from urllib.error import HTTPError
 
 import pytest
 
@@ -96,6 +97,14 @@ def test_the_installer_is_kept_only_if_it_matches(updates, github):
 def test_being_offline_is_fine(updates, github):
     github.latest = None
     assert not updates.check() and updates.found is None
+
+
+def test_no_release_marked_as_latest_is_not_an_error(tmp_path):
+    def missing(url):
+        raise HTTPError(url, 404, "Not Found", {}, None)
+
+    updates = Updates(tmp_path, fetch=missing)
+    assert updates.check() and updates.found is None
 
 
 def test_the_choice_is_remembered(updates, tmp_path):

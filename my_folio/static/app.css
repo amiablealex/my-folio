@@ -25,6 +25,8 @@ a{color:var(--link)}
 .nav a.on{background:#fff;color:var(--deep)}
 .nav svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .new{display:grid;gap:6px;margin:14px 2px 0;padding:10px;border-radius:9px;background:#ffffff1a}.new .btn{width:100%}
+.wrap.reading{max-width:720px}.steps{list-style:none;margin:0;padding:0}.steps li{display:grid;grid-template-columns:28px minmax(0,1fr) 92px;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.steps li:first-child{border:0}.steps p{margin:2px 0 0;color:var(--soft)}.num{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#e6e9e2;font-weight:700}.done .num{background:var(--teal);color:#fff}.done b{color:var(--soft)}.again{border-top:1px solid var(--line);padding-top:12px}
+.where{margin:0}.where>div{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;padding:7px 0;border-top:1px solid var(--line)}.where>div:first-child{border:0}.where dt a{font-weight:600}.where dd{margin:0;color:var(--soft)}
 .tip{color:var(--soft);font-size:13px}.tip b{color:var(--ink)}.tips{margin:0;padding-left:18px;display:grid;gap:4px}progress{width:100%;height:10px;accent-color:var(--deep)}
 .usr{display:flex;gap:9px;align-items:center;margin:14px 0 0;padding:12px 10px 0;border-top:1px solid #ffffff26}
 .usr button{border:0;background:none;padding:0;color:#cfe2df;font-size:12px;text-decoration:underline;text-underline-offset:2px;margin-left:auto;white-space:nowrap}

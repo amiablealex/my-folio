@@ -21,7 +21,7 @@ def test_half_a_check_in_is_kept(pages):
     page = pages.get("/check-in").text
     assert 'value="1,550"' in page
     assert "1/2" in page
-    assert pages.get("/").text.count("Finish a check-in") == 1
+    assert pages.get("/").text.count("Enter today&#39;s balances") == 1
 
 
 def test_blanks_carry_forward_and_are_filled_in_on_finishing(pages):

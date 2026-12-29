@@ -19,7 +19,9 @@ MAX_TEXT = 200
 def back(fallback="main.home", **changes):
     """Return to the page the change was made on, with any changes to its address."""
     came_from = urlsplit(request.referrer or "")
-    if came_from.netloc == request.host and came_from.path.startswith("/"):
+    here = request.script_root  # only inside Home Assistant, which can change the host
+    ours = came_from.path.startswith(f"{here}/") if here else came_from.netloc == request.host
+    if ours and came_from.path.startswith("/"):
         query = urlencode(dict(parse_qsl(came_from.query)) | changes)
         return redirect(came_from.path + (f"?{query}" if query else ""), 303)
     return redirect(url_for(fallback), 303)

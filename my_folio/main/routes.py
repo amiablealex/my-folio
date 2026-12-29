@@ -1,6 +1,6 @@
-from flask import Blueprint, render_template, request, url_for
+from flask import Blueprint, g, render_template, request, url_for
 
-from .. import money, web
+from .. import backups, money, web
 from ..book import Book, Plan, asset_class
 from ..budget.sums import Budget
 from ..db import db
@@ -9,6 +9,7 @@ from ..models import Account
 from ..savings.sums import ending
 
 bp = Blueprint("main", __name__)
+guide_bp = Blueprint("guide", __name__, url_prefix="/guide")
 
 UNASSIGNED = "Unassigned"
 
@@ -25,7 +26,9 @@ GROUPINGS = {
 def home():
     book = Book(db())
     if not book.finished:
-        return render_template("home.html", month=None, accounts=book.accounts)
+        return render_template(
+            "home.html", month=None, accounts=book.accounts, steps=_first_steps(book)
+        )
     totals = {m: book.total(m, counted_only=True) for m in book.finished}
     month = request.args.get("month")
     picture = chart(totals, month, request.args.get("year"))
@@ -47,6 +50,28 @@ def home():
         coming=_coming(book),
         isa=_isa(book, picture),
     )
+
+
+def _first_steps(book):
+    """What a new person needs to do, and what they've done of it."""
+    rows = [
+        {"name": "Add what you own and owe", "go": "Setup", "url": url_for("setup.page"),
+         "how": "Your bank accounts, savings, pensions, home and mortgage.",
+         "done": bool(book.accounts)},
+        {"name": "Enter today's balances", "go": "Check-in", "url": url_for("checkin.latest"),
+         "how": "Type what each one is worth, then choose Finish.",
+         "done": bool(book.finished)},
+        {"name": "Keep a spare copy", "go": "Backups", "url": url_for("settings.page"),
+         "how": "Back up, then download it to a USB stick or another device.",
+         "done": bool(backups.last_copied(g.person))},
+    ]  # fmt: skip
+    following = next((r for r in rows if not r["done"]), None)
+    return [{**r, "next": r is following} for r in rows]
+
+
+@guide_bp.get("")
+def page():
+    return render_template("guide.html", steps=_first_steps(Book(db())))
 
 
 def _coming(book, most=8):

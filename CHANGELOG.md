@@ -1,5 +1,14 @@
 # Changes
 
+## 0.8.0
+
+- A short guide: three first steps that tick themselves off, and one line on what
+  each page is for. New logins start with it, and it stays in the menu.
+- my-folio as a Home Assistant app, opened from its sidebar and still locked with
+  your own password. See addon/DOCS.md.
+- On Windows, "Check now" no longer says GitHub can't be reached when there is
+  simply nothing newer.
+
 ## 0.7.0
 
 - my-folio for Windows 11: installs without an administrator, opens in its own

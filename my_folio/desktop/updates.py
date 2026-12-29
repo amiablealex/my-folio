@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import threading
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -95,6 +96,11 @@ class Updates:
         try:
             with self.fetch(LATEST) as answer:
                 self.found = newer(json.loads(answer.read(5_000_000)))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:  # nothing is marked as the latest release yet
+                return True
+            log.info("GitHub answered %s", exc.code)
+            return False
         except Exception as exc:
             log.info("Couldn't look for updates: %s", type(exc).__name__)
             return False

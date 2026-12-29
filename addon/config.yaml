@@ -1,0 +1,24 @@
+name: my-folio
+version: "0.8.0"
+slug: my_folio
+description: A small, private net worth and money tracker
+url: https://github.com/amiablealex/my-folio
+arch:
+  - aarch64
+  - amd64
+
+# Opened from the sidebar only: no port is offered to the network.
+ingress: true
+ingress_port: 8330
+panel_icon: mdi:chart-line
+panel_title: my-folio
+panel_admin: false
+
+# Stopped while Home Assistant copies the files, so the copy is always whole.
+backup: cold
+tmpfs: true
+
+options:
+  demo: false
+schema:
+  demo: bool

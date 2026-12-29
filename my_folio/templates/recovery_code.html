@@ -4,7 +4,7 @@
 <h1>Save your recovery code</h1>
 <p><b>If you forget your password, this code is the only way back in.</b> Nobody can look it up or reset it for you. Lose both and your data is gone for good.</p>
 <output class="code" id="code">{{ code }}</output>
-<ul class="tips"><li>Write it on paper and keep it somewhere safe, or save it in a password manager.</li><li>Don't keep the only copy on {{ "this laptop" if desktop else "the Pi" }}.</li><li>This is the only time it's shown.</li></ul>
+<ul class="tips"><li>Write it on paper and keep it somewhere safe, or save it in a password manager.</li><li>Don't keep the only copy on {{ place }}.</li><li>This is the only time it's shown.</li></ul>
 <button class="btn" type="button" data-copy="code">Copy</button>
 <form method="post" class="form">{{ ui.csrf() }}
 <label class="row nw"><input type="checkbox" name="saved" value="1" required> It's on paper or in my password manager</label>

@@ -10,9 +10,16 @@ from my_folio.money import pounds
 
 
 def test_someone_new_is_shown_where_to_start(pages):
-    assert "Add accounts" in pages.get("/").text
-    pages.account("Everyday")
-    assert "Finish a check-in" in pages.get("/").text
+    page = pages.get("/").text
+    assert page.count('class="btn go"') == 1 and 'class="done"' not in page
+    _, h = pages.account("Everyday")
+    page = pages.get("/").text
+    assert page.count('class="done"') == 1 and "today&#39;s balances" in page
+    pages.balance("2026-12", h, "100")
+    pages.finish("2026-12")
+    assert "Getting started" not in pages.get("/").text
+    page = pages.get("/guide").text
+    assert page.count('class="done"') == 2 and "Keep a spare copy" in page
 
 
 def test_unfinished_months_stay_off_the_page(pages):

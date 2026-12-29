@@ -12,6 +12,7 @@ from werkzeug.routing import BaseConverter
 from . import money
 from .config import Config
 from .db import db as current  # not as db: that name is the module's
+from .home_assistant import Ingress
 from .models import Checkin, Holding
 from .problem import Problem
 from .sessions import Attempts, Invites, SignIns
@@ -22,10 +23,14 @@ csrf = CSRFProtect()
 
 
 class CookieSessions(SecureCookieSessionInterface):
-    """Mark the cookie Secure whenever the page came over HTTPS."""
+    """Mark the cookie Secure whenever the page came over HTTPS, and keep it to
+    my-folio's own part of the address."""
 
     def get_cookie_secure(self, app):
         return request.is_secure
+
+    def get_cookie_path(self, app):
+        return request.script_root or "/"
 
 
 class Month(BaseConverter):
@@ -55,7 +60,14 @@ def create_app(**overrides):
     app.session_interface = CookieSessions()
     # Tailscale Serve sits in front and passes on the real address and HTTPS.
     if not app.config["DESKTOP"]:
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+        # Home Assistant is two steps, and each adds the address before it.
+        steps = 2 if app.config["HOME_ASSISTANT"] else 1
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=steps, x_proto=1, x_host=1)
+    if app.config["HOME_ASSISTANT"]:
+        app.wsgi_app = Ingress(app.wsgi_app)
+        # The address in the browser may not be the one that reaches here. Forms
+        # still need their one-off token, and the cookie is SameSite=Strict.
+        app.config["WTF_CSRF_SSL_STRICT"] = False
     csrf.init_app(app)
 
     clock = app.config.get("CLOCK", time.monotonic)
@@ -74,6 +86,7 @@ def create_app(**overrides):
     from .investments import fee_routes  # noqa: F401  adds the Fees page to the blueprint
     from .investments.routes import bp as investments_bp
     from .main.routes import bp as main_bp
+    from .main.routes import guide_bp
     from .savings.routes import bp as savings_bp
     from .savings.routes import cards_bp
     from .settings.routes import bp as settings_bp
@@ -84,6 +97,7 @@ def create_app(**overrides):
     for blueprint in (
         auth_bp,
         main_bp,
+        guide_bp,
         checkin_bp,
         budget_bp,
         investments_bp,
@@ -109,7 +123,14 @@ def create_app(**overrides):
         prev_month=lambda m: money.add_months(m, -1),
     )
     app.jinja_env.globals.update(
-        version=VERSION, demo=app.config["DEMO"], desktop=app.config["DESKTOP"]
+        version=VERSION,
+        demo=app.config["DEMO"],
+        desktop=app.config["DESKTOP"],
+        place="this laptop"
+        if app.config["DESKTOP"]
+        else "Home Assistant"
+        if app.config["HOME_ASSISTANT"]
+        else "the Pi",
     )
 
     @app.context_processor

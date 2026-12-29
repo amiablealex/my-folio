@@ -1,7 +1,7 @@
 # my-folio
 
 A small, private net worth and money tracker for one household. It runs on a
-Raspberry Pi at home or on one Windows laptop, keeps everything encrypted, and
+Raspberry Pi at home, on one Windows laptop or inside Home Assistant, keeps everything encrypted, and
 has no accounts, tracking or syncing.
 
 - Balances are entered by hand once a month. There are no bank logins.
@@ -9,11 +9,11 @@ has no accounts, tracking or syncing.
   else on the server can open it, including whoever runs the Pi.
 - Flask, SQLite (SQLCipher), plain CSS and a little JavaScript. No build step.
 
-**Status: 0.7.** Everything works, on a Raspberry Pi or a Windows 11 laptop. A Home
-Assistant app comes next.
+**Status: 0.8.** Everything works, in all three places.
 
 - [Installing and updating on a Pi](DEPLOY.md)
 - [Installing on Windows, and making a release](docs/windows.md)
+- [Installing in Home Assistant](docs/home-assistant.md)
 - [How the data is protected, and where that stops](docs/security.md)
 - [Changes](CHANGELOG.md)
 
@@ -49,6 +49,7 @@ ruff check . && pytest
 | `my_folio/investments/fees.py` | Platform and fund charges, and the ready-made charging plans |
 | `my_folio/savings/sums.py` | Savings interest, and 0% cards matched by savings |
 | `my_folio/desktop/`, `windows/` | The Windows program: its window, updates and installer |
+| `my_folio/home_assistant.py`, `addon/` | The Home Assistant app |
 | `my_folio/models.py`, `defaults.py` | Tables, and what a new login starts with |
 | `my_folio/web.py` | Undo, and helpers for pages that save as you type |
 | `my_folio/auth`, `main`, `checkin`, `budget`, `investments`, `savings`, `strategy`, `setup`, `settings` | Pages |

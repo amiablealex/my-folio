@@ -31,6 +31,15 @@ On a Pi, the app makes no outgoing connections.
 - The installer isn't signed, so Windows warns about it the first time.
 - Turn on **Device encryption** in Windows, under Privacy & security.
 
+## In Home Assistant
+
+- Being signed in to Home Assistant doesn't open my-folio. It has its own password.
+- It answers Home Assistant only, and offers no port to the network.
+- If Home Assistant is opened over plain `http://`, what you type can be read by others
+  on the network. my-folio warns you on its sign-in page.
+- Any other app or person with full control of Home Assistant could read your data
+  while you are signed in.
+
 ## Where that stops
 
 - **While you are signed in**, your key is in the memory of the Pi or laptop. Anyone

@@ -6,7 +6,7 @@
 <div class="g3">
 <section class="card">
 <div class="row btw"><h2>Backups</h2><form method="post" action="{{ url_for('settings.back_up') }}">{{ ui.csrf() }}<button class="btn go">Back up now</button></form></div>
-<p class="tip">These are kept on {{ "this laptop" if desktop else "the Pi" }}, so download one now and then and keep it somewhere else, such as a USB stick. It opens with the password you had when it was made.</p>
+<p class="tip">These are kept on {{ place }}, so download one now and then and keep it somewhere else, such as a USB stick. It opens with the password you had when it was made.</p>
 <p class="b{{ " hot" if not copied }}">{% if copied %}Last downloaded {{ copied.day }} {{ copied.strftime("%b %Y") }}{% else %}Not downloaded yet{% endif %}</p>
 {% if backups %}<div class="scroll tall"><table class="t"><thead><tr><th scope="col">Made</th><th scope="col" class="l">Why</th><th scope="col"><span class="vh">Actions</span></th></tr></thead><tbody>
 {% for b in backups %}<tr><td class="n">{{ b.when.day }} {{ b.when.strftime("%b %Y, %H:%M") }}</td><td class="l soft">{{ b.reason }}</td><td><div class="row nw end"><a class="btn x" href="{{ url_for('settings.download', backup_id=b.id) }}">Download</a><form method="post" action="{{ url_for('settings.restore') }}" data-sure="Restore">{{ ui.csrf() }}<input type="hidden" name="backup" value="{{ b.id }}"><button class="btn x">Restore</button></form></div></td></tr>{% endfor %}

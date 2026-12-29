@@ -13,6 +13,9 @@ class Config:
     # password. Only compose.dev.yaml turns it on.
     DEMO = os.environ.get("FOLIO_DEMO") == "1"
 
+    # Set by the Home Assistant app. See home_assistant.py.
+    HOME_ASSISTANT = os.environ.get("FOLIO_HOME_ASSISTANT") == "1"
+
     # The updates checker when this is the Windows program. See desktop/.
     DESKTOP = None
 

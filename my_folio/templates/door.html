@@ -4,6 +4,7 @@
 <main class="box">
 <div class="brand">my-folio{% if demo %} <span class="demo">Demo</span>{% endif %}</div>
 {% with messages = get_flashed_messages(with_categories=true) %}{% for kind, text in messages %}<p class="note {{ kind }}" role="alert">{{ text }}</p>{% endfor %}{% endwith %}
+{% if config.HOME_ASSISTANT and not demo and not request.is_secure %}<p class="note error">This connection isn't encrypted, so others on your network could see your password. Open Home Assistant over HTTPS first.</p>{% endif %}
 {% block main %}{% endblock %}
 {% if desktop and desktop.found and request.endpoint not in ("desktop.update", "auth.recovery_code") %}<form class="row btw note" method="post" action="{{ url_for('desktop.update') }}">{{ ui.csrf() }}<span>my-folio {{ desktop.found.version }} is ready</span><button class="btn">Update</button></form>{% endif %}
 </main>

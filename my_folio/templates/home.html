@@ -1,11 +1,11 @@
 {% extends "base.html" %}
+{% import "_guide.html" as v %}
 {% block title %}Net worth · my-folio{% endblock %}
 {% block main %}
 {% if not month %}
-<div class="wrap"><section class="card narrow"><h1>Net worth</h1>
-{% if accounts %}<p>Finish a check-in to see your net worth.</p><div><a class="btn go" href="{{ url_for('checkin.latest') }}">Check-in</a></div>
-{% else %}<p>Add your accounts, then enter this month's balances.</p><div><a class="btn go" href="{{ url_for('setup.page') }}">Add accounts</a></div>{% endif %}
-</section></div>
+<div class="wrap reading"><h1>Welcome to my-folio</h1>
+<section class="card"><h2>Getting started</h2>{{ v.steps(steps) }}</section>
+<div>{{ ui.go(url_for("guide.page"), "Where everything is") }}</div></div>
 {% else %}
 <div class="hero"><div>
 <div class="col">

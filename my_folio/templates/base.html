@@ -30,7 +30,8 @@
 {{ tab("strategy.page", "Strategy", "M6 21V4h11l-2 4 2 4H6", True) }}
 {{ tab("setup.page", "Setup", "M4 11h16v9H4zM2 11l10-7 10 7M9 15h6", True) }}
 {{ tab("settings.page", "Settings", "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5", True) }}
-<button class="more{{ " on" if request.blueprint in ("savings", "cards", "strategy", "setup", "settings") }}" type="button" data-menu aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>More</button>
+{{ tab("guide.page", "Guide", "M12 21a9 9 0 100-18 9 9 0 000 18zM9.5 9.5a2.5 2.5 0 114 2c-1 .7-1.5 1.2-1.5 2.3M12 16.8v.2", True) }}
+<button class="more{{ " on" if request.blueprint in ("savings", "cards", "strategy", "setup", "settings", "guide") }}" type="button" data-menu aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg>More</button>
 </nav>
 {% if desktop and desktop.found and request.blueprint != "desktop" %}<form class="new" method="post" action="{{ url_for('desktop.update') }}">{{ ui.csrf() }}<span>{{ desktop.found.version }} is ready</span><button class="btn">Update</button></form>{% endif %}
 <form class="usr" id="sign-out" method="post" action="{{ url_for('auth.sign_out') }}">{{ ui.csrf() }}<span class="b el">{{ g.person.name }}</span><button>Sign out</button></form>
