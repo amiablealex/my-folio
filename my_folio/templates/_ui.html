@@ -1,0 +1,10 @@
+{# An amount that the eye button can hide. #}
+{% macro amount(pence, sign=False, cls="") -%}
+<span class="n amt {{ cls }}"><span class="v">{{ pence|pounds(sign) }}</span><span class="m" aria-hidden="true">£•••</span></span>
+{%- endmacro %}
+
+{% macro csrf() %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endmacro %}
+
+{% macro field(label, name, type="text", value="", autocomplete="off", extra="") -%}
+<label class="f"><span>{{ label }}</span><input class="in" name="{{ name }}" type="{{ type }}" value="{{ value }}" autocomplete="{{ autocomplete }}" required {{ extra|safe }}></label>
+{%- endmacro %}

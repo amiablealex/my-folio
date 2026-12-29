@@ -1,0 +1,12 @@
+{% extends "door.html" %}
+{% block title %}Recovery code · my-folio{% endblock %}
+{% block main %}
+<h1>Recovery code</h1>
+<output class="code" id="code">{{ code }}</output>
+<button class="btn" type="button" data-copy="code">Copy</button>
+<p>This is the only way back in if you forget your password. It won't be shown again, so keep it away from the Pi, such as in a password manager.</p>
+<form method="post" class="form">{{ ui.csrf() }}
+<label class="row nw"><input type="checkbox" name="saved" value="1" required> I've saved it</label>
+<button class="btn go">Continue</button>
+</form>
+{% endblock %}

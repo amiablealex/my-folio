@@ -1,0 +1,12 @@
+{% extends "door.html" %}
+{% block title %}Sign in · my-folio{% endblock %}
+{% block main %}
+<form method="post" class="form">{{ ui.csrf() }}
+<h1>Sign in</h1>
+{{ ui.field("Name", "name", value=name, autocomplete="username", extra="autofocus" if not name else "") }}
+{{ ui.field("Password", "password", "password", autocomplete="current-password", extra="autofocus" if name else "") }}
+<button class="btn go">Sign in</button>
+</form>
+{% if demo %}<form method="post" action="{{ url_for('auth.open_demo') }}" class="form">{{ ui.csrf() }}<button class="btn">Open the demo</button></form>{% endif %}
+<div class="row btw"><a class="sc" href="{{ url_for('auth.forgotten') }}">Forgotten password</a><a class="sc" href="{{ url_for('auth.setup') }}">New login</a></div>
+{% endblock %}

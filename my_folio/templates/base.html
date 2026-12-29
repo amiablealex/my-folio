@@ -1,0 +1,33 @@
+{% import "_ui.html" as ui with context %}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<meta name="theme-color" content="#103b40">
+<meta name="robots" content="noindex">
+<title>{% block title %}my-folio{% endblock %}</title>
+<link rel="icon" href="{{ url_for('static', filename='icon-192.png', v=version) }}">
+<link rel="apple-touch-icon" href="{{ url_for('static', filename='icon-180.png', v=version) }}">
+<link rel="manifest" href="{{ url_for('static', filename='manifest.webmanifest', v=version) }}">
+<link rel="preload" as="font" type="font/woff2" crossorigin href="{{ url_for('static', filename='fonts/instrument-sans-latin-wght-normal.woff2') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css', v=version) }}">
+<script src="{{ url_for('static', filename='early.js', v=version) }}"></script>
+<script src="{{ url_for('static', filename='app.js', v=version) }}" defer></script>
+</head>
+{% block body %}
+<body class="app" data-lock="{{ g.vault.lock_minutes }}" data-ping="{{ url_for('auth.still_here') }}" data-signin="{{ url_for('auth.sign_in') }}">
+<div class="side">
+<div class="brand">my-folio{% if demo %} <span class="demo">Demo</span>{% endif %}</div>
+<nav class="nav" aria-label="Main">
+{% macro tab(endpoint, name, icon) %}<a href="{{ url_for(endpoint) }}"{% if request.endpoint == endpoint %} class="on" aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ icon }}"/></svg>{{ name }}</a>{% endmacro %}
+{{ tab("main.home", "Net worth", "M3 17l6-6 4 4 8-9M15 6h6v6") }}
+{{ tab("settings.page", "Settings", "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.5v5M8 14.5v5") }}
+</nav>
+<form class="usr" id="sign-out" method="post" action="{{ url_for('auth.sign_out') }}">{{ ui.csrf() }}<span class="b el">{{ g.person.name }}</span><button>Sign out</button></form>
+</div>
+<main>{% block main %}{% endblock %}</main>
+{% include "_messages.html" %}
+</body>
+{% endblock %}
+</html>

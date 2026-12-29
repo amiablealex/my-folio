@@ -1,0 +1,16 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+# Real data belongs outside this folder. This is a safety net.
+*.db
+*.db-journal
+vault.json
+*_auto.zip
+*_manual.zip
+*_update.zip
+*_restore.zip
+my-folio-*.zip
+*.tar.gz

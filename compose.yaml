@@ -1,0 +1,27 @@
+services:
+  my-folio:
+    build: .
+    image: my-folio:latest
+    container_name: my-folio
+    restart: unless-stopped
+    user: "${FOLIO_UID:-1000}:${FOLIO_GID:-1000}"
+    environment:
+      TZ: "${TZ:-Europe/London}"
+    ports:
+      # Only this Pi can reach the port. Tailscale Serve passes visitors on.
+      - "127.0.0.1:${FOLIO_PORT:-8330}:8330"
+    volumes:
+      - type: bind
+        source: "${FOLIO_DATA:?Set FOLIO_DATA in .env}"
+        target: /data
+        bind: { create_host_path: false }
+      - type: bind
+        source: "${FOLIO_BACKUPS:?Set FOLIO_BACKUPS in .env}"
+        target: /backups
+        bind: { create_host_path: false }
+    read_only: true
+    tmpfs: ["/tmp:size=80m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # If the Pi ever runs out of memory, stop this before Pi-hole.
+    oom_score_adj: 500

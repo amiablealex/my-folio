@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Settings · my-folio{% endblock %}
+{% block main %}
+<div class="wrap">
+<h1>Settings</h1>
+<div class="g3">
+<section class="card">
+<div class="row btw"><h2>Backups</h2><form method="post" action="{{ url_for('settings.back_up') }}">{{ ui.csrf() }}<button class="btn go">Back up now</button></form></div>
+{% if backups %}<div class="scroll tall"><table class="t"><thead><tr><th scope="col">Made</th><th scope="col" class="l">Why</th><th scope="col"><span class="vh">Actions</span></th></tr></thead><tbody>
+{% for b in backups %}<tr><td class="n">{{ b.when.day }} {{ b.when.strftime("%b %Y, %H:%M") }}</td><td class="l soft">{{ b.reason }}</td><td><div class="row nw end"><a class="btn x" href="{{ url_for('settings.download', backup_id=b.id) }}">Download</a><form method="post" action="{{ url_for('settings.restore') }}" data-sure="Restore">{{ ui.csrf() }}<input type="hidden" name="backup" value="{{ b.id }}"><button class="btn x">Restore</button></form></div></td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="soft">None yet. One is made when you sign out after a change.</p>{% endif %}
+<form method="post" enctype="multipart/form-data" action="{{ url_for('settings.restore') }}" class="row nw">{{ ui.csrf() }}<input class="in" type="file" name="file" accept=".zip" aria-label="Backup file" required><button class="btn">Restore file</button></form>
+</section>
+<div class="col">
+<section class="card">
+<form method="post" action="{{ url_for('settings.lock') }}" class="row btw" data-auto>{{ ui.csrf() }}<label for="minutes"><h2>Lock when idle</h2></label><div class="row nw"><select class="in" id="minutes" name="minutes">{% for m in lock_choices %}<option value="{{ m }}"{% if m == g.vault.lock_minutes %} selected{% endif %}>{{ m }} minutes</option>{% endfor %}</select><button class="btn nojs">Save</button></div></form>
+</section>
+<section class="card"><details><summary><h2>Change password</h2></summary>
+<form method="post" action="{{ url_for('settings.password') }}" class="form">{{ ui.csrf() }}<input type="text" name="name" value="{{ g.person.name }}" autocomplete="username" hidden>
+{{ ui.field("Current password", "current", "password", autocomplete="current-password") }}
+{{ ui.field("New password, at least %d characters"|format(min), "password", "password", autocomplete="new-password", extra="minlength=%d"|format(min)) }}
+{{ ui.field("New password again", "again", "password", autocomplete="new-password") }}
+<button class="btn go">Change</button></form></details></section>
+<section class="card"><details><summary><h2>New recovery code</h2></summary>
+<form method="post" action="{{ url_for('settings.recovery_code') }}" class="form">{{ ui.csrf() }}
+{{ ui.field("Current password", "current", "password", autocomplete="current-password") }}
+<button class="btn go">Replace the old code</button></form></details></section>
+<section class="card"><div class="row btw"><h2>Invite someone</h2><form method="post" action="{{ url_for('settings.invite') }}">{{ ui.csrf() }}<button class="btn">Make a code</button></form></div>
+{% if invite %}<output class="code" id="invite">{{ invite }}</output><div class="row btw"><span class="soft">Works once, for 24 hours. They choose New login on the sign-in page.</span><button class="btn" type="button" data-copy="invite">Copy</button></div>{% endif %}</section>
+<section class="card"><details><summary><h2>Delete login</h2></summary>
+<form method="post" action="{{ url_for('settings.delete') }}" class="form" data-sure="Delete {{ g.person.name }}">{{ ui.csrf() }}
+<p>Removes {{ g.person.name }} and all their data. Backups stay in the backup folder.</p>
+{{ ui.field("Current password", "current", "password", autocomplete="current-password") }}
+<button class="btn bad">Delete</button></form></details></section>
+</div></div>
+<p class="soft s">my-folio {{ version }}</p>
+</div>
+{% endblock %}

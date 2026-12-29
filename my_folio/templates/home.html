@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Net worth · my-folio{% endblock %}
+{% block main %}
+{% if not month %}
+<div class="wrap"><section class="card"><h1>Net worth</h1><p class="soft">No accounts yet.</p></section></div>
+{% else %}
+<div class="hero"><div>
+<div class="col">
+<div class="row btw">
+<h1 class="h">Net worth, <span id="nw-month">{{ month|long_month }}</span></h1>
+<div class="row">
+{% if chart.year %}<div class="row nw">
+{% macro arrow(year, sym, label) %}{% if year %}<a class="btn" href="{{ url_for('main.home', year=year, by=by) }}" aria-label="{{ label }}">{{ sym }}</a>{% else %}<span class="btn off" aria-hidden="true">{{ sym }}</span>{% endif %}{% endmacro %}
+{{ arrow(chart.before, "←", "Previous year") }}<span class="b n">{{ chart.name }}</span>{{ arrow(chart.after, "→", "Next year") }}
+</div>{% endif %}
+<div class="seg" role="group" aria-label="Period"><a href="{{ url_for('main.home', by=by) }}"{% if chart.year %} class="on" aria-current="true"{% endif %}>Year</a><a href="{{ url_for('main.home', year='all', by=by) }}"{% if not chart.year %} class="on" aria-current="true"{% endif %}>All</a></div>
+<button class="btn ey" type="button" id="hide" aria-pressed="false" aria-label="Hide amounts" title="Hide amounts"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="open" d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z"/><path class="shut" d="M3 3l18 18M10 5.3A10 10 0 0112 5c6 0 10 7 10 7a18 18 0 01-3 3.7M6.5 6.5A17 17 0 002 12s4 7 10 7a10 10 0 005-1.5"/></svg></button>
+</div></div>
+<div class="row base">
+<button class="cv" type="button" id="nw-show" aria-label="Show net worth">Show</button>
+<button class="cs big" type="button" id="nw" title="Hide" hidden>{{ ui.amount(point.value) }}</button>
+<span class="pale" id="nw-change">{% if point.change is not none %}{{ ui.amount(point.change, True) }} since {{ month|prev_month|short_month }}{% endif %}</span>
+</div>
+<div>
+<div class="ch"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="{{ chart.area }}" fill="#1c5157"/><path d="{{ chart.line }}" fill="none" stroke="#a9dccb" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+<i class="mk" id="nw-dot" style="left:{{ point.x }}%;top:{{ point.y }}%"></i>
+{% for p in chart.points %}<a class="hit{% if p.x > 75 %} e{% elif p.x < 12 %} st{% endif %}" data-swap href="{{ url_for('main.home', month=p.month, year=None if chart.year else 'all', by=by) }}" style="left:{{ p.x - chart.width / 2 }}%;width:{{ chart.width }}%" aria-label="{{ p.month|short_month }}" data-tip="{{ p.month|short_month }}  {{ p.value|pounds }}" data-tip-hidden="{{ p.month|short_month }}"></a>{% endfor %}
+</div>
+<div class="ax">{% for a in chart.labels %}<span style="left:{{ a.x }}%">{{ a.text }}</span>{% endfor %}</div>
+</div>
+</div>
+<details class="acc" open><summary>Accounts</summary>
+<div class="lg" id="accounts">{% for t in accounts %}<div class="lgg"><div class="lr b"><span class="el">{{ t.name }}</span>{{ ui.amount(t.value) }}</div>{% for r in t.rows %}<div class="lr"><span class="el" title="{{ r.name }}, {{ r.provider }}">{{ r.name }}</span>{{ ui.amount(r.value) }}</div>{% endfor %}</div>{% endfor %}</div>
+</details>
+</div></div>
+<div class="wrap">
+<section class="card narrow" id="sits">
+<div class="row btw"><h2>Where it sits</h2><div class="seg" role="group" aria-label="Group by">{% for key, value in groupings.items() %}<a data-swap href="{{ url_for('main.home', by=key, month=month, year=None if chart.year else 'all') }}"{% if key == by %} class="on" aria-current="true"{% endif %}>{{ value[0] }}</a>{% endfor %}</div></div>
+{% for r in sits %}<div class="sit"><div class="row btw nw"><span class="b el">{{ r.name }}</span><span class="n">{{ ui.amount(r.value, cls="b") }}{% if r.percent is not none %} <span class="soft s pc">{{ r.percent }}%</span>{% else %} <span class="pc"></span>{% endif %}</span></div><div class="bar"><i{% if r.value < 0 %} class="neg"{% endif %} style="width:{{ r.width }}%"></i></div></div>{% endfor %}
+</section>
+</div>
+{% endif %}
+{% endblock %}

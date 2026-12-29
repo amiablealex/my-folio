@@ -1,0 +1,24 @@
+# The demo copy: made-up figures, its own port, nothing shared with the real one.
+#   docker compose -f compose.dev.yaml up --build
+# Changes to the code show after a refresh. Ctrl+C stops it and forgets everything.
+name: my-folio-dev
+services:
+  my-folio-dev:
+    build: .
+    image: my-folio:dev
+    user: "1000:1000"
+    command: ["gunicorn", "--reload", "wsgi:app"]
+    environment:
+      TZ: Europe/London
+      FOLIO_DEMO: "1"
+    ports:
+      - "127.0.0.1:8331:8330"
+    volumes:
+      - ./my_folio:/app/my_folio:ro
+    tmpfs:
+      - "/data:mode=1777"
+      - "/backups:mode=1777"
+      - "/tmp:mode=1777"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

@@ -1,0 +1,34 @@
+# How the data is protected
+
+## What protects it
+
+| Risk | Protection |
+| --- | --- |
+| Someone takes the Pi, its SD card or a backup | Each person's database is encrypted with SQLCipher. Its key is random, and stored only in locked form: once under the password, once under the recovery code (scrypt, 64 MB per guess, then AES-256-GCM). |
+| Someone else on the home network | The port listens on the Pi only. Visitors come through Tailscale Serve, over HTTPS, from devices on your tailnet. |
+| Someone in the house with their own login | Separate databases with separate keys. There is no admin who can open or reset another person's data. |
+| Guessing the password | Five tries, then a wait of 30 seconds that doubles up to 15 minutes. At least 12 characters. |
+| An unlocked phone or laptop | Locks after 15 idle minutes (5 to 60), and after 12 hours regardless. Amounts can be hidden. |
+| A malicious web page open in the same browser | Forms carry a one-off token, cookies are SameSite=Strict, and the page allows no outside or inline scripts. |
+| A flaw in the app being used to reach the rest of the Pi | The container runs as an ordinary user with a read-only filesystem and no extra privileges. |
+| A failed update or a mistake | A checked backup before every update and every restore. |
+
+The app makes no outgoing connections.
+
+## Where that stops
+
+- **While you are signed in**, your key is in the Pi's memory. Anyone with root
+  on the Pi at that moment could read it. Keep the Pi updated and SSH on keys.
+- **Lose both the password and the recovery code** and the data is gone. That is
+  the price of nobody else being able to open it.
+- **Old backups open with old passwords.** After a leaked password, change it and
+  delete the backups made before.
+- **Names of logins** and file dates are not encrypted. Nothing else is readable.
+- **A device with malware** can see whatever you can see on it.
+
+## Worth doing on the Pi
+
+- Turn on two-step sign-in for the account you use with Tailscale.
+- In Tailscale's access controls, consider letting only your own devices reach
+  the Pi on port 443. Leave Pi-hole's DNS (port 53) as it is.
+- Remove old devices from the tailnet.

@@ -1,0 +1,49 @@
+# my-folio
+
+A small, private net worth and money tracker for one household. It runs on a
+Raspberry Pi at home, keeps everything encrypted, and talks to nobody.
+
+- Balances are entered by hand once a month. There are no bank logins.
+- Each person has their own login and their own encrypted database. Nobody
+  else on the server can open it, including whoever runs the Pi.
+- Flask, SQLite (SQLCipher), plain CSS and a little JavaScript. No build step.
+
+**Status: 0.1.** Sign-in, backups and the net worth page work. Entering accounts
+and monthly balances comes in 0.2.
+
+- [Installing and updating on a Pi](DEPLOY.md)
+- [How the data is protected, and where that stops](docs/security.md)
+- [Changes](CHANGELOG.md)
+
+## Try it with made-up figures
+
+```sh
+docker compose -f compose.dev.yaml up --build
+```
+
+Open http://localhost:8331 and choose **Open the demo**. Edits to the code show
+after a refresh. Stopping it forgets everything.
+
+## Tests
+
+```sh
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+ruff check . && pytest
+```
+
+## Where things are
+
+| Path | What it does |
+| --- | --- |
+| `my_folio/vault.py` | Passwords, recovery codes and each person's data key |
+| `my_folio/sessions.py` | Who is signed in, locking when idle, slowing down guesses |
+| `my_folio/db.py`, `migrations/` | Opening and updating the encrypted database |
+| `my_folio/backups.py` | Making, checking, thinning and reading backups |
+| `my_folio/money.py` | Every calculation, as plain tested functions |
+| `my_folio/models.py` | Tables |
+| `my_folio/auth`, `main`, `settings` | Pages |
+
+After changing `models.py`: `PYTHONPATH=. python scripts/new_migration.py 0002 "what changed"`
+
+MIT licence. The Instrument Sans font is under the SIL Open Font License.
