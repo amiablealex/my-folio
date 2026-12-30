@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from . import db as database
 from . import defaults
-from .budget.sums import Budget
+from .budget.sums import Budget, next_after, on_day
 from .investments.fees import PERCENT
 from .models import (
     Account,
@@ -34,6 +34,7 @@ from .models import (
     Provider,
     Rate,
     Region,
+    Renewal,
     Unit,
 )
 from .money import add_months, month_end, this_month, twelfth, year_start
@@ -164,8 +165,9 @@ def _balance(i, n, start, added, growth):
     return round(value) * 100
 
 
-def _budget(session, accounts):
-    """The budget, and the two pots with the accounts that hold them."""
+def _budget(session, accounts, today):
+    """The budget, and the two pots with the accounts that hold them. Every yearly
+    bill was ticked off the last time it came round."""
     first = year_start(FIRST)
 
     def priced(item, *pounds):
@@ -191,6 +193,10 @@ def _budget(session, accounts):
                 due=date.fromisoformat(due) if due else None, position=i,
             )  # fmt: skip
             priced(item, *pounds)
+            if item.yearly and item.due and item.due < today:
+                item.due = next_after(item.due, today)
+                last = on_day(item.due, item.due.year - 1)
+                session.add(Renewal(item_id=item.id, due=last, ticked=last))
     session.flush()
 
 
@@ -302,7 +308,7 @@ def fill(session, today=None):
     chips = next(h for h in holdings if h.name == "Chip makers ETF")
     chips.own_class = classes["Stocks and funds"]
 
-    _budget(session, accounts)
+    _budget(session, accounts, today or date.today())
     budget = Budget(session, today)
     month, n, now = FIRST, 0, this_month(today)
     while month <= now:

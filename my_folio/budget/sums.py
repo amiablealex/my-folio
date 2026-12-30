@@ -9,9 +9,10 @@ from datetime import date
 from sqlalchemy import select
 
 from .. import money
-from ..models import BudgetItem, Category, ItemPrice, Pot, PotMove
+from ..models import BudgetItem, Category, ItemPrice, Pot, PotMove, Renewal
 
 KINDS = {"need": "Needs", "want": "Wants", "saving": "Saving"}
+SOON = 60  # days
 
 
 class Budget:
@@ -28,6 +29,9 @@ class Budget:
         self.moves = {}
         for m in session.scalars(select(PotMove).order_by(PotMove.month)):
             self.moves.setdefault(m.pot_id, []).append(m)
+        self.ticks = {}  # the last renewal ticked off for each item
+        for r in session.scalars(select(Renewal).order_by(Renewal.due)):
+            self.ticks[r.item_id] = r
         # Money in comes first, then what is taken off it.
         self.pay = sorted(
             (i for i in self.items if i.category_id is None), key=lambda i: i.kind == "out"
@@ -53,7 +57,9 @@ class Budget:
         return next((p for y, p in reversed(self.prices[item.id].items()) if y <= year), None)
 
     def known(self, item, year):
-        return year in self.prices[item.id]
+        """False if this year's price is only the one before it, carried on."""
+        tick = self.ticks.get(item.id)
+        return year in self.prices[item.id] or bool(tick and price_year(item, tick.due) == year)
 
     def yearly(self, item, year):
         return (self.price(item, year) or 0) * (1 if item.yearly else 12)
@@ -70,13 +76,10 @@ class Budget:
             return item.due if begins <= item.due < money.year_begins(year + 1) else None
         return on_day(item.due, year if item.due.month >= 4 else year + 1)
 
-    def next_due(self, item):
-        """The next day it renews. A yearly bill comes round again; a contract
-        keeps the date it was given."""
-        if not item.due or not item.yearly or item.due >= self.today:
-            return item.due
-        years = range(self.today.year, self.today.year + 2)
-        return next(d for y in years if (d := on_day(item.due, y)) >= self.today)
+    def awaiting(self, item):
+        """A contract that was renewed and hasn't been given its new end date."""
+        tick = self.ticks.get(item.id)
+        return bool(tick and not item.yearly and item.due == tick.due)
 
     # ── The whole year ───────────────────────────────────────────────────
 
@@ -150,14 +153,38 @@ class Budget:
         rows = [(self.due(i, year), i) for i in self.items]
         return sorted(((d, i) for d, i in rows if d), key=lambda r: r[0])
 
+    def to_renew(self):
+        """Every item with a date, once, by what there is to do about it."""
+        groups = {"Overdue": [], "Soon": [], "Later": [], "Done": []}
+        for item in self.items:
+            if not item.due:
+                continue
+            tick, days = self.ticks.get(item.id), (item.due - self.today).days
+            waiting = self.awaiting(item)
+            if waiting or (tick and days > SOON):
+                group = "Done"
+            else:
+                group = "Overdue" if days < 0 else "Soon" if days <= SOON else "Later"
+            done = tick if group == "Done" else None
+            year = price_year(item, done.due if done else item.due)
+            known, last = self.known(item, year), self.price(item, year - 1)
+            price = self.price(item, year)
+            groups[group].append({
+                "item": item, "days": days, "ticked": done and done.ticked, "waiting": waiting,
+                "year": year, "price": price, "last": last, "known": known,
+                "change": price - last if known and None not in (price, last) else None,
+            })  # fmt: skip
+        for name, rows in groups.items():
+            rows.sort(key=lambda r: r["ticked"] or r["item"].due, reverse=name == "Done")
+        return groups
+
     def coming_up(self, days=300, most=8):
-        """Dated bills and contracts in the months ahead."""
-        rows = [r for y in (self.now, self.now + 1) for r in self.renewals(y)]
+        """Bills and contracts that are overdue or renew in the months ahead."""
         out = []
-        for d, i in rows:
-            if 0 <= (d - self.today).days <= days:
-                year = money.year_start(money.this_month(d))
-                out.append({"day": d, "item": i, "year": year, "price": self.price(i, year)})
+        for i in sorted((i for i in self.items if i.due), key=lambda i: i.due):
+            if (i.due - self.today).days <= days and not self.awaiting(i):
+                year = money.year_start(money.this_month(i.due))
+                out.append({"day": i.due, "item": i, "price": self.price(i, year)})
         return out[:most]
 
     # ── Pots ─────────────────────────────────────────────────────────────
@@ -253,6 +280,20 @@ class Budget:
             "moved": waiting[0].month if waiting else None,
             "latest": month == latest,
         }
+
+
+def price_year(item, due):
+    """The financial year a renewal's new price counts in. A contract that ends in
+    the second half of a year mostly costs its new price in the next one."""
+    year = money.year_start(money.this_month(due))
+    return year if item.yearly or 4 <= due.month <= 9 else year + 1
+
+
+def next_after(due, today):
+    """A yearly date that has gone by, moved on to when it next comes round."""
+    if due >= today:
+        return due
+    return next(d for y in (today.year, today.year + 1) if (d := on_day(due, y)) >= today)
 
 
 def on_day(day, year):

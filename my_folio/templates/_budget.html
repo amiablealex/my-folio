@@ -2,7 +2,7 @@
 {# The heading shared by the three budget pages. #}
 {% macro head(view, year, before, after) %}
 <div class="row btw pg"><div class="row"><h1>Budget</h1><div class="seg" role="group" aria-label="View">{% for key, name in (("page", "Monthly"), ("pots", "Bank pots"), ("renewals", "Renewals")) %}<a href="{{ url_for('budget.' ~ key, year=year) }}"{% if key == view %} class="on" aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</div></div>
-<div class="row nw">{{ ui.step(before and url_for("budget." ~ view, year=before), True, "Previous year") }}<span class="b n">{{ year|year_name }}</span>{{ ui.step(after and url_for("budget." ~ view, year=after), False, "Next year") }}{{ ui.eye() }}</div></div>
+<div class="row nw">{% if view != "renewals" %}{{ ui.step(before and url_for("budget." ~ view, year=before), True, "Previous year") }}<span class="b n">{{ year|year_name }}</span>{{ ui.step(after and url_for("budget." ~ view, year=after), False, "Next year") }}{% endif %}{{ ui.eye() }}</div></div>
 {% endmacro %}
 
 {# This year's price. A price carried on from an earlier year is the hint. #}
@@ -10,6 +10,6 @@
 
 {% macro often(item) %}<button class="btn" type="button" data-post="{{ url_for('budget.edit_item', item_id=item.id, field='often') }}" value="{{ 'month' if item.yearly else 'year' }}" aria-label="{{ item.name }}: {{ 'yearly, change to monthly' if item.yearly else 'monthly, change to yearly' }}">{{ "/y" if item.yearly else "/m" }}</button>{% endmacro %}
 
-{% macro due(item, day, cls="") %}<input type="date" class="in {{ cls }}{{ '' if day else ' em' }}" id="due-{{ item.id }}" data-save="{{ url_for('budget.edit_item', item_id=item.id, field='due') }}" value="{{ day or '' }}" min="2000-01-01" max="2100-12-31" aria-label="{{ item.name }} renewal date" title="Renewal date, if it has one">{% endmacro %}
+{% macro due(item, day, cls="", whole=False) %}<input type="date" class="in {{ cls }}{{ '' if day else ' em' }}" id="due-{{ item.id }}" data-save="{{ url_for('budget.edit_item', item_id=item.id, field='due') }}"{{ ' data-whole' if whole }} value="{{ day or '' }}" min="2000-01-01" max="2100-12-31" aria-label="{{ item.name }} renewal date" title="Renewal date, if it has one">{% endmacro %}
 
 {% macro remove(item) %}<button class="btn x" type="button" data-post="{{ url_for('budget.delete_item', item_id=item.id) }}" aria-label="Delete {{ item.name }}" title="Deletes it from every year">×</button>{% endmacro %}

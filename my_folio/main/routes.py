@@ -79,8 +79,8 @@ def _coming(book, most=8):
     today = money.today()
     rows = [
         {"day": c["day"], "text": f"{c['item'].name} renews", "price": c["price"],
-         "monthly": not c["item"].yearly, "soon": False,
-         "url": url_for("budget.page", open=c["item"].category_id, year=c["year"])}
+         "monthly": not c["item"].yearly, "soon": c["day"] < today,
+         "url": url_for("budget.renewals")}
         for c in Budget(db()).coming_up()
     ]  # fmt: skip
     for a in ending(book.accounts, today):

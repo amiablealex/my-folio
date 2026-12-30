@@ -7,10 +7,10 @@ from .. import money
 from ..book import Book, shows_holdings
 from ..db import db
 from ..defaults import COLOURS
-from ..models import Account, BudgetItem, Category, ItemPrice, Pot, PotMove
+from ..models import Account, BudgetItem, Category, ItemPrice, Pot, PotMove, Renewal
 from ..problem import Problem
 from ..web import back, day, get, last_place, move_up, text, undoable
-from .sums import KINDS, Budget
+from .sums import KINDS, Budget, next_after, on_day
 
 bp = Blueprint("budget", __name__, url_prefix="/budget")
 
@@ -99,19 +99,8 @@ def _can_hold(book, budget, pot):
 @bp.get("/renewals")
 def renewals():
     budget = Budget(db())
-    year = _year(budget)
-    categories = {c.id: c for c in budget.categories}
-    rows = []
-    for when, item in budget.renewals(year):
-        price, last = budget.price(item, year), budget.price(item, year - 1)
-        known = budget.known(item, year)
-        rows.append({
-            "day": when, "item": item, "category": categories[item.category_id],
-            "price": price, "last": last, "known": known,
-            "change": price - last if known and last is not None else None,
-        })  # fmt: skip
     undated = [i for i in budget.items if i.category_id and not i.due]
-    return _page("renewals.html", budget, year, rows=rows, undated=undated)
+    return _page("renewals.html", budget, _year(budget), groups=budget.to_renew(), undated=undated)
 
 
 # ── Categories ───────────────────────────────────────────────────────────
@@ -196,10 +185,14 @@ def edit_item(item_id, field):
         item.name = text(60)
     elif field == "often":
         item.yearly = value == "year"
+        if item.yearly and item.due:
+            item.due = next_after(item.due, money.today())
     elif item.category_id is None:
         raise Problem("Pay has no renewal date.")
     elif field == "due":
         item.due = day(value) if value else None
+        if item.yearly and item.due:
+            item.due = next_after(item.due, money.today())
     elif value in KINDS:
         item.kind = value
     db().commit()
@@ -224,15 +217,21 @@ def price(item_id, year):
     return back()
 
 
-@bp.post("/item/<int:item_id>/renewed/<int:year>")
-def renewed(item_id, year):
-    """It renewed at the price expected."""
+@bp.post("/item/<int:item_id>/renewed")
+def renewed(item_id):
+    """Tick a renewal off, which moves a yearly bill on to its next date, or untick
+    the last one and put its date back. The price is left alone either way."""
     item, budget = get(BudgetItem, item_id), Budget(db())
-    _writable(budget, year)
-    if not budget.known(item, year):
-        expected = budget.price(item, year) or 0
-        db().add(ItemPrice(item_id=item.id, year=year, pence=expected))
-        db().commit()
+    tick = budget.ticks.get(item.id)
+    if request.form.get("value") == "1":
+        if item.due and not budget.awaiting(item):
+            db().merge(Renewal(item_id=item.id, due=item.due, ticked=budget.today))
+            if item.yearly:
+                item.due = on_day(item.due, item.due.year + 1)
+    elif tick:
+        item.due = tick.due
+        db().delete(tick)
+    db().commit()
     return back()
 
 
@@ -249,14 +248,10 @@ def delete_item(item_id):
     return back()
 
 
-@bp.post("/renewal/<int:year>")
-def add_renewal(year):
-    """Give an item a date, today or the nearest day to it in the year shown."""
-    budget = Budget(db())
-    _writable(budget, year)
-    item = get(BudgetItem, request.form.get("value"))
-    first, last = money.year_begins(year), money.month_end(f"{year + 1}-03")
-    item.due = min(max(budget.today, first), last)
+@bp.post("/renewal")
+def add_renewal():
+    """Give an item a date, to be corrected in its box."""
+    get(BudgetItem, request.form.get("value")).due = money.today()
     db().commit()
     return back()
 

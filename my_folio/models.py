@@ -358,7 +358,7 @@ class BudgetItem(Base):
     """A line of the budget. Without a category it is pay: money in, or something
     taken off before it arrives.
 
-    due is when it renews. A yearly item comes round on that day every year; a
+    due is when it next renews. A yearly item comes round on that day every year; a
     monthly one has a contract that ends on that date.
     """
 
@@ -386,3 +386,14 @@ class ItemPrice(Base):
     )
     year: Mapped[int] = mapped_column(primary_key=True)  # 2026 is April 2026 to March 2027
     pence: Mapped[int]  # each month, or each year for a yearly item
+
+
+class Renewal(Base):
+    """A renewal that was ticked off. Unticking deletes it and puts its date back."""
+
+    __tablename__ = "renewals"
+    item_id: Mapped[int] = mapped_column(
+        ForeignKey("budget_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    due: Mapped[date] = mapped_column(primary_key=True)
+    ticked: Mapped[date]

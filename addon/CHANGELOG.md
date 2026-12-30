@@ -1,3 +1,7 @@
+## 0.10.0
+
+- Renewals is a checklist you can tick and untick.
+
 ## 0.9.0
 
 - Fees for each fund, and a better layout on phones.

@@ -9,7 +9,7 @@ has no accounts, tracking or syncing.
   else on the server can open it, including whoever runs the Pi.
 - Flask, SQLite (SQLCipher), plain CSS and a little JavaScript. No build step.
 
-**Status: 0.9.** Everything works, in all three places.
+**Status: 0.10.** Everything works, in all three places.
 
 - [Installing and updating on a Pi](DEPLOY.md)
 - [Installing on Windows, and making a release](docs/windows.md)

@@ -4,8 +4,8 @@ import pytest
 from conftest import TODAY
 from sqlalchemy import select
 
-from my_folio.budget.sums import Budget, on_day
-from my_folio.models import BudgetItem, Category, ItemPrice, Pot, PotMove, Setting
+from my_folio.budget.sums import Budget, next_after, on_day, price_year
+from my_folio.models import BudgetItem, Category, ItemPrice, Pot, PotMove, Renewal, Setting
 
 
 @pytest.fixture
@@ -204,11 +204,8 @@ def test_when_things_renew(budget):
     assert b.due(yearly, 2026) == date(2026, 8, 14) and b.due(winter, 2026) == date(2027, 2, 11)
     assert [b.due(contract, y) for y in (2025, 2026, 2027)] == [None, date(2027, 3, 2), None]
     # Today is 29 December 2026.
-    nexts = [b.next_due(i).isoformat() for i in (yearly, winter, contract)]
+    nexts = [i.due.isoformat() for i in (yearly, winter, contract)]
     assert nexts == ["2027-08-14", "2027-02-11", "2027-03-02"]
-    yearly.due = date(2028, 2, 29)
-    assert b.next_due(yearly) == date(2028, 2, 29)
-    yearly.due = date(2025, 8, 14)
     assert [(c["item"].name, c["day"].isoformat()) for c in b.coming_up()] == [
         ("Winter", "2027-02-11"),
         ("Contract", "2027-03-02"),
@@ -219,26 +216,122 @@ def test_when_things_renew(budget):
 def test_a_leap_day_bill():
     assert on_day(date(2024, 2, 29), 2027) == date(2027, 2, 28)
     assert on_day(date(2024, 2, 29), 2028) == date(2028, 2, 29)
+    assert next_after(date(2024, 2, 29), TODAY) == date(2027, 2, 28)
 
 
-def test_renewed_at_the_expected_price(pages, budget):
-    item = budget.item("Tech", "Cover", "89", year=2025, yearly=True, due="2026-01-20")
+def groups(budget):
+    """The names in each part of the renewals list, and the rows by name."""
+    found = budget.now.to_renew()
+    rows = {r["item"].name: r for rows in found.values() for r in rows}
+    return {name: [r["item"].name for r in rows] for name, rows in found.items() if rows}, rows
+
+
+def passes(pages, item, due):
+    """Its date has gone by without a tick."""
+    with pages.db() as s:
+        s.get(BudgetItem, item).due = date.fromisoformat(due)
+        s.commit()
+
+
+def test_renewals_are_listed_by_what_there_is_to_do(pages, budget):
+    late = budget.item("Tech", "Late", "10", yearly=True, due="2027-12-20")
+    budget.item("Tech", "Later", "10", yearly=True, due="2025-08-14")
+    budget.item("Tech", "Sixty", "10", yearly=True, due="2027-02-27")
+    budget.item("Tech", "Sixty-one", "10", due="2027-02-28")
+    budget.item("Tech", "Today", "10", yearly=True, due="2026-12-29")
+    budget.item("Tech", "Ended", "10", due="2026-12-28")
+    passes(pages, late, "2026-12-20")
+    names, rows = groups(budget)
+    assert names == {
+        "Overdue": ["Late", "Ended"],
+        "Soon": ["Today", "Sixty"],
+        "Later": ["Sixty-one", "Later"],
+    }
+    assert rows["Late"]["days"] == -9
     page = pages.get("/budget/renewals").text
-    assert 'title="Renewed at this price"' in page and "✓ Renewed" not in page
-    pages.save(f"/budget/item/{item}/renewed/2026")
-    page = pages.get("/budget/renewals").text
-    assert "✓ Renewed" in page and "same" in page
+    assert "9 days ago" in page and "1 day ago" in page and ">today<" in page
+    coming = [c["item"].name for c in budget.now.coming_up()]
+    assert coming == ["Late", "Ended", "Today", "Sixty", "Sixty-one", "Later"]
+
+
+def test_ticking_a_yearly_bill_and_unticking_it(pages, budget):
+    item = budget.item("Tech", "Cover", "89", year=2025, yearly=True, due="2027-01-20")
+    pages.save(f"/budget/item/{item}/renewed", "1")
+    names, rows = groups(budget)
+    assert names == {"Done": ["Cover"]} and rows["Cover"]["ticked"] == TODAY
+    assert budget.now.line("Cover").due == date(2028, 1, 20)
+    assert "✓ 29 Dec" in pages.get("/budget/renewals").text
+    # The price is left alone, and is taken to be the same.
+    with pages.db() as s:
+        assert [p.year for p in s.scalars(select(ItemPrice))] == [2025]
+    assert rows["Cover"]["year"] == 2026 and rows["Cover"]["change"] == 0
     budget.price(item, "95.50")
     assert "+£6.50" in pages.get("/budget/renewals").text
 
+    pages.save(f"/budget/item/{item}/renewed", "0")
+    names, rows = groups(budget)
+    assert names == {"Soon": ["Cover"]} and rows["Cover"]["price"] == 9550
+    assert budget.now.line("Cover").due == date(2027, 1, 20)
+    pages.save(f"/budget/item/{item}/renewed", "0")  # nothing left to untick
+    assert budget.now.line("Cover").due == date(2027, 1, 20)
 
-def test_adding_a_renewal_date(pages, budget):
+
+def test_typing_a_price_ticks_nothing(pages, budget):
+    item = budget.item("Tech", "Cover", "89", year=2025, yearly=True, due="2027-01-20")
+    budget.price(item, "95.50")
+    assert groups(budget)[0] == {"Soon": ["Cover"]}
+    assert " checked" not in pages.get("/budget/renewals").text
+
+
+def test_a_done_bill_comes_back_when_it_is_nearly_due_again(pages, budget):
+    item = budget.item("Tech", "Cover", "89", yearly=True, due="2027-01-20")
+    pages.save(f"/budget/item/{item}/renewed", "1")
+    s = pages.db()
+    at = lambda *day: [n for n, r in Budget(s, date(*day)).to_renew().items() if r]  # noqa: E731
+    assert at(2027, 11, 20) == ["Done"]
+    assert at(2027, 11, 21) == ["Soon"]
+    assert at(2028, 1, 21) == ["Overdue"]
+
+
+def test_a_renewed_contract_asks_for_its_new_end_date(pages, budget):
+    item = budget.item("Tech", "Broadband", "31", due="2027-01-28")
+    pages.save(f"/budget/item/{item}/renewed", "1")
+    pages.save(f"/budget/item/{item}/renewed", "1")  # twice changes nothing
+    names, rows = groups(budget)
+    assert names == {"Done": ["Broadband"]} and rows["Broadband"]["waiting"]
+    assert "New date?" in pages.get("/budget/renewals").text
+    assert not budget.now.coming_up()
+    pages.save(f"/budget/item/{item}/due", "2028-07-28")
+    names, rows = groups(budget)
+    assert names == {"Done": ["Broadband"]} and not rows["Broadband"]["waiting"]
+    pages.save(f"/budget/item/{item}/renewed", "0")
+    assert groups(budget)[0] == {"Soon": ["Broadband"]}
+    assert budget.now.line("Broadband").due == date(2027, 1, 28)
+
+
+def test_the_year_a_new_price_counts_in(pages, budget):
+    yearly = BudgetItem(yearly=True)
+    contract = BudgetItem(yearly=False)
+    assert price_year(yearly, date(2027, 1, 20)) == 2026
+    assert price_year(contract, date(2027, 1, 28)) == 2027
+    assert [price_year(contract, date(2027, m, 1)) for m in (4, 9, 10)] == [2027, 2027, 2028]
+    # A price typed on the list is the one Monthly uses for that year.
+    item = budget.item("Tech", "Broadband", "31", due="2027-01-28")
+    budget.price(item, "34", groups(budget)[1]["Broadband"]["year"])
+    b = budget.now
+    line = b.line("Broadband")
+    assert (b.price(line, 2026), b.price(line, 2027)) == (3100, 3400)
+
+
+def test_adding_and_removing_a_renewal_date(pages, budget):
     item = budget.item("Tech", "Cover", "89", yearly=True)
-    pages.save("/budget/renewal/2026", str(item))
+    pages.save("/budget/renewal", str(item))
     assert budget.now.line("Cover").due == TODAY
     pages.save(f"/budget/item/{item}/due", "")
-    pages.save("/budget/renewal/2027", str(item))
-    assert budget.now.line("Cover").due == date(2027, 4, 1)
+    assert groups(budget)[0] == {}
+    pages.save(f"/budget/item/{item}/renewed", "1")  # nothing to tick
+    with pages.db() as s:
+        assert not s.scalars(select(Renewal)).all()
 
 
 # ── Pots ─────────────────────────────────────────────────────────────────

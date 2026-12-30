@@ -1,3 +1,5 @@
+from datetime import date, timedelta
+
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.runtime.migration import MigrationContext
@@ -6,7 +8,16 @@ from sqlalchemy.orm import Session
 
 from my_folio import db as database
 from my_folio.book import Book
-from my_folio.models import AccountLabel, AccountType, Base, HoldingLabel, Unit
+from my_folio.models import (
+    AccountLabel,
+    AccountType,
+    Base,
+    BudgetItem,
+    HoldingLabel,
+    ItemPrice,
+    Renewal,
+    Unit,
+)
 
 KEY = b"k" * 32
 
@@ -63,6 +74,29 @@ def test_newer_data_is_refused(engine):
         c.exec_driver_sql("UPDATE alembic_version SET version_num = '9999'")
     with pytest.raises(database.NewerData):
         database.pending(engine)
+
+
+def test_0_9_yearly_bills_move_on_to_their_next_date(tmp_path):
+    path, today = tmp_path / "old.db", date.today()
+    e = database.make_engine(path, KEY)
+    ago = today - timedelta(days=400)
+    with e.connect() as c, c.begin():
+        database.command.upgrade(database._alembic(c), "0007")
+        c.exec_driver_sql("INSERT INTO categories VALUES (1, 'Bills', '#000000', NULL, 0)")
+        c.exec_driver_sql(
+            "INSERT INTO budget_items (id, category_id, name, kind, yearly, due, position) VALUES"
+            f" (1, 1, 'Past', 'need', 1, '{ago}', 0), (2, 1, 'Leap', 'need', 1, '2024-02-29', 1),"
+            f" (3, 1, 'Today', 'need', 1, '{today}', 2), (4, 1, 'Ended', 'need', 0, '{ago}', 3),"
+            " (5, 1, 'No date', 'need', 1, NULL, 4)"
+        )
+        c.exec_driver_sql("INSERT INTO item_prices VALUES (1, 2026, 8900)")
+    database.upgrade(e, path)
+    with Session(e) as s:
+        due = [i.due for i in s.query(BudgetItem).order_by(BudgetItem.id)]
+        assert s.query(ItemPrice).one().pence == 8900 and not s.query(Renewal).all()
+    assert today <= due[0] < today + timedelta(days=366) and due[0].day in (ago.day, 28)
+    assert due[1] >= today and due[1].month == 2
+    assert due[2:] == [today, ago, None]
 
 
 def test_0_2_units_become_a_list(tmp_path):

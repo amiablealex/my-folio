@@ -1,5 +1,15 @@
 # Changes
 
+## 0.10.0
+
+- Renewals is now one checklist: Overdue, Soon, Later and Done. Tick a bill when
+  it's renewed, and untick it if that was a mistake. Typing a price no longer
+  ticks anything.
+- Ticking a yearly bill moves it on a year. Ticking a contract asks for its new
+  end date.
+- Each new price shows the financial year it counts in on Monthly.
+- Coming up, on Net worth, now shows anything overdue in red.
+
 ## 0.9.0
 
 - Fees now lists every fund inside its account, with its own charge and its share
