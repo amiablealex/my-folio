@@ -107,14 +107,15 @@ def jo(app, sam):
 
 @pytest.fixture
 def bills(sam):
-    """Made-up bills: £300 a month between two people."""
+    """Made-up bills: £280 a month of regulars, and one extra that Jo pays."""
     items = sam.add("Energy", "70"), sam.add("Council tax", "200"), sam.add("Cover", "120", True)
     sam.share(*items)
     sam.save("/budget/shared/add", "new")
     tv = sam.line("New bill")
     sam.save(f"/budget/item/{tv}/name", "TV")
     sam.save(f"/budget/item/{tv}/price/2026", "20")
-    sam.save(f"/budget/shared/{sam.bill('TV')}/paid_by", "2")
+    sam.save(f"/budget/shared/{sam.bill('TV')}/extra", "1")
+    sam.save(f"/budget/shared/{sam.bill('TV')}/paid/2026", "2")
     return sam
 
 
@@ -146,28 +147,29 @@ def test_adding_someone_changes_no_figures(sam):
 def test_a_flat_amount(bills, jo):
     bills.terms("flat", "100")
     sums = bills.budget().house.summary(2026)
-    # Jo pays £100 across and £20 direct, of £300.
-    assert (sums["total"], sums["parts"]) == (30000, {1: 18000, 2: 12000})
-    assert sums["percent"][2] == 40 and sums["direct"] == 2000
-    # Sam gets £100 in, and pays £280 of bills in full.
-    assert bills.monthly() == (2100, {"Essential bills": 280}, 1820)
-    assert jo.monthly() == (0, {"Essential bills": 120}, -120)
+    # Jo pays £100 across, of £280. The extra has nothing to do with it.
+    assert (sums["total"], sums["parts"]) == (28000, {1: 18000, 2: 10000})
+    # Sam gets £100 in, pays £280 of bills in full, and owes Jo half of the TV.
+    assert bills.monthly() == (2100, {"Essential bills": 290}, 1810)
+    assert jo.monthly() == (0, {"Essential bills": 110}, -110)
     mine, theirs = bills.get("/budget?open=2").text, jo.get("/budget?open=2").text
-    assert "From Jo" in mine and ">TV<" not in mine and 'value="TV"' not in mine
+    assert "From Jo" in mine and "my 50%" in mine and 'value="TV"' in mine
     assert "To Sam" in theirs and 'value="TV"' in theirs and "Energy" not in theirs
-    assert "I pay Sam" in jo.shared_page() and "Jo also pays" in bills.shared_page()
+    assert "I pay Sam" in jo.shared_page() and "Jo pays me" in bills.shared_page()
 
 
 def test_a_share_of_each_bill(bills, jo):
     bills.terms("flat", "100")
     bills.terms("method", "split")
-    bills.terms("usual_bp", "40")
-    bills.save(f"/budget/shared/{bills.bill('Cover')}/share_bp", "50")
-    # Jo: 40% of 70 + 200 + 20, and half of 10.
+    bills.terms("usual", "60")
+    bills.save(f"/budget/shared/{bills.bill('Cover')}/share", "50")
+    bills.save(f"/budget/shared/{bills.bill('Energy')}/paid_by", "2")
+    # Jo: 40% of 70 + 200, and half of 10.
     sums = bills.budget().house.summary(2026)
-    assert sums["parts"] == {1: 17900, 2: 12100}
-    # Less the £20 Jo pays direct.
-    assert (sums["owed"], sums["owes"]) == (10100, 2)
+    assert sums["parts"] == {1: 16700, 2: 11300}
+    # Less the £70 Jo pays direct.
+    assert (sums["owed"], sums["owes"]) == (4300, 2)
+    # Both have their part of the TV too.
     assert bills.monthly() == (2000, {"Essential bills": 179}, 1821)
     assert jo.monthly() == (0, {"Essential bills": 121}, -121)
     page = bills.get("/budget?open=2").text
@@ -178,31 +180,32 @@ def test_a_share_of_each_bill(bills, jo):
 
 def test_the_two_ways_agree(bills, jo):
     """When the flat amount is exactly what is owed, both leave the same."""
-    bills.terms("flat", "100")
+    bills.terms("usual", "60")
+    bills.terms("flat", "112")
     flat = bills.monthly()[2], jo.monthly()[2]
     bills.terms("method", "split")
-    bills.terms("usual_bp", "40")
     assert (bills.monthly()[2], jo.monthly()[2]) == flat
 
 
 def test_paying_more_than_the_bills(bills):
     bills.terms("flat", "300")
     sums = bills.budget().house.summary(2026)
-    assert sums["parts"] == {1: 0, 2: 30000} and sums["over"] == 2000
+    assert sums["parts"] == {1: 0, 2: 28000} and sums["over"] == 2000
     assert "more than the bills" in bills.shared_page()
 
 
 def test_who_owes_whom_can_go_the_other_way(bills, jo):
     bills.terms("method", "split")
-    bills.terms("usual_bp", "5")
+    bills.terms("usual", "95")
+    bills.save(f"/budget/shared/{bills.bill('Energy')}/paid_by", "2")
     sums = bills.budget().house.summary(2026)
-    assert (sums["owed"], sums["owes"]) == (500, 1)
+    assert (sums["owed"], sums["owes"]) == (5600, 1)
     assert "I owe Jo" in bills.shared_page() and "Sam owes me" in jo.shared_page()
 
 
 def test_parts_always_add_up(bills):
     bills.terms("method", "split")
-    bills.terms("usual_bp", "33.33")
+    bills.terms("usual", "66.67")
     house = bills.budget().house
     for bill in house.bills.values():
         for pence in (1, 99, 1001, 7277):
@@ -212,7 +215,7 @@ def test_parts_always_add_up(bills):
 def test_each_year_keeps_its_own_way_and_carries_on(bills):
     bills.terms("flat", "100")
     bills.terms("method", "split", year=2027)
-    bills.terms("usual_bp", "40", year=2027)
+    bills.terms("usual", "60", year=2027)
     house = bills.budget().house
     assert [house.terms(y).method for y in (2025, 2026, 2027, 2028)] == [
         "flat", "flat", "split", "split"]  # fmt: skip
@@ -222,7 +225,7 @@ def test_each_year_keeps_its_own_way_and_carries_on(bills):
 
 def test_pots_and_charts_use_my_part(bills):
     bills.terms("method", "split")
-    bills.terms("usual_bp", "40")
+    bills.terms("usual", "60")
     bills.save(f"/budget/item/{bills.line('Cover')}/due", "2027-02-01")
     budget = bills.budget()
     chart = budget.bills_chart(budget.items, 2026)
@@ -253,7 +256,7 @@ def test_either_can_change_a_bill(bills, jo):
 
 
 def test_only_the_first_person_sets_the_terms(bills, jo):
-    for field, value in (("flat", "1"), ("method", "split"), ("usual_bp", "1")):
+    for field, value in (("flat", "1"), ("method", "split"), ("usual", "1")):
         jo.terms(field, value, ok=False)
     for path in ("invite", "stop", "remove", "name"):
         jo.save(f"/setup/household/{path}", "X", ok=False)
@@ -546,14 +549,242 @@ def test_names_are_checked(pages):
 
 def test_bad_values_are_refused(bills):
     bill = bills.bill("Energy")
-    for field, value in (("paid_by", "3"), ("paid_by", ""), ("care", "9"), ("share_bp", "101"),
+    for field, value in (("paid_by", "3"), ("paid_by", ""), ("care", "9"), ("share", "101"),
                          ("notes", "x" * 501)):  # fmt: skip
         bills.save(f"/budget/shared/{bill}/{field}", value, ok=False)
     bills.save("/budget/shared/nothing/notes", "x", ok=False)
     bills.terms("method", "other", ok=False)
     bills.terms("flat", "-5", ok=False)
-    bills.save(f"/budget/shared/{bill}/share_bp", "0")
-    bills.save(f"/budget/shared/{bill}/share_bp", "")
+    bills.save(f"/budget/shared/{bill}/share", "0")
+    bills.save(f"/budget/shared/{bill}/share", "")
     flat = bills.db().scalar(select(BudgetItem.id).where(BudgetItem.shared_id == "flat"))
     bills.save(f"/budget/item/{flat}/price/2026", "5", ok=False)
     bills.save(f"/budget/item/{flat}/delete", ok=False)
+
+
+# ── Extras: who paid this time, and who owes whom ────────────────────────
+
+
+def _extra(who, name, amount, due=None, share=None):
+    """A yearly bill either might pay."""
+    item = who.add(name, amount, True, due)
+    who.save("/budget/shared/add?to=extras", str(item))
+    if share:
+        who.save(f"/budget/shared/{who.bill(name)}/share", share)
+    return item
+
+
+def _pay(by, name, who, year=2026):
+    by.save(f"/budget/shared/{by.bill(name)}/paid/{year}", str(who))
+
+
+def _owed(someone):
+    found = someone.budget().house.balance()
+    return (
+        found["who"],
+        found["net"],
+        [(r["bill"].name, r["who"], r["pence"]) for r in found["rows"]],
+    )
+
+
+def _text(page):
+    return " ".join(re.sub(r"<[^>]+>|\s+", " ", page).replace("•••", "").split())
+
+
+def test_the_total_owed_is_the_bills_added_up(sam, jo):
+    for name, amount in (("Car insurance", "200"), ("Car tax", "800"), ("Vet", "200")):
+        _extra(sam, name, amount)
+    _pay(sam, "Car insurance", 1)
+    _pay(jo, "Car tax", 1)  # either can say who paid
+    assert _owed(sam) == (2, 50000, [("Car tax", 2, 40000), ("Car insurance", 2, 10000)])
+    _pay(jo, "Vet", 2)
+    rows = [("Vet", 1, 10000), ("Car tax", 2, 40000), ("Car insurance", 2, 10000)]
+    assert _owed(sam) == _owed(jo) == (2, 40000, rows)
+    mine, theirs = _text(sam.shared_page()), _text(jo.shared_page())
+    for line in ("Jo owes me £400", "£500 less £100", "Jo owes me £100", "I owe Jo £100"):
+        assert line in mine, line
+    for line in ("I owe Sam £400", "I owe Sam £100", "Sam owes me £100"):
+        assert line in theirs, line
+
+
+def test_a_split_for_each_bill(sam, jo):
+    _extra(sam, "Car insurance", "450", share="60")
+    _pay(sam, "Car insurance", 1)
+    assert _owed(sam) == (2, 18000, [("Car insurance", 2, 18000)])
+    _pay(sam, "Car insurance", 2)  # it was Jo who paid
+    assert _owed(sam) == (1, 27000, [("Car insurance", 1, 27000)])
+    # Each types their own share, and a change counts for this year's payment.
+    jo.save(f"/budget/shared/{jo.bill('Car insurance')}/share", "100")
+    assert _owed(sam) == (2, 0, [])
+    jo.save(f"/budget/shared/{jo.bill('Car insurance')}/share", "")
+    sam.terms("usual", "70")
+    assert _owed(sam) == (1, 31500, [("Car insurance", 1, 31500)])
+    # A new price does too.
+    jo.save(f"/budget/item/{jo.line('Car insurance')}/price/2026", "100")
+    assert _owed(sam)[1] == 7000
+
+
+def test_each_budget_has_its_own_part_whoever_pays(sam, jo):
+    _extra(sam, "Car insurance", "1200", share="60")
+    for who in (None, 1, 2):
+        if who:
+            _pay(sam, "Car insurance", who)
+        assert sam.monthly()[1] == {"Essential bills": 60}
+        assert jo.monthly()[1] == {"Essential bills": 40}
+
+
+def test_extras_leave_the_flat_amount_alone(bills):
+    bills.terms("flat", "100")
+    before = bills.budget().house.summary(2026)
+    _extra(bills, "Car insurance", "450")
+    _pay(bills, "Car insurance", 2)
+    assert bills.budget().house.summary(2026) == before
+
+
+def test_paying_ticks_off_the_renewal(sam, jo):
+    _extra(sam, "Car insurance", "450", "2027-01-30")
+    sam.save(f"/budget/shared/{sam.bill('Car insurance')}/care", "2")
+    assert "I'm looking after it" in jo.shared_page().replace("&#39;", "'")
+    _pay(sam, "Car insurance", 2)
+    [row] = sam.budget().to_renew()["Done"]
+    assert row["item"].due == date(2028, 1, 30) and row["who"] == 2
+    assert row["item"].bill.care is None  # that was for this time
+    _pay(sam, "Car insurance", 1)
+    assert sam.budget().to_renew()["Done"][0]["who"] == 1
+    _pay(sam, "Car insurance", 1)  # pressed again: not paid after all
+    [row] = sam.budget().to_renew()["Soon"]
+    assert row["item"].due == date(2027, 1, 30) and _owed(sam)[2] == []
+    # Ticking it in Renewals says that I paid.
+    jo.save(f"/budget/item/{jo.line('Car insurance')}/renewed", "1")
+    assert _owed(sam) == (1, 22500, [("Car insurance", 1, 22500)])
+    sam.save(f"/budget/item/{sam.line('Car insurance')}/renewed", "0")
+    assert _owed(sam)[2] == [] and sam.budget().to_renew()["Soon"]
+
+
+def test_each_time_is_kept_apart(sam, jo, monkeypatch):
+    _extra(sam, "Car insurance", "400", "2027-01-30")
+    _pay(sam, "Car insurance", 1)
+    _pay(sam, "Car insurance", 2, year=2027)
+    sam.save(f"/budget/item/{sam.line('Car insurance')}/price/2027", "500")
+    house = sam.budget().house
+    [bill] = house.extras
+    assert [(p.year, p.who, p.due) for p in house.payments[bill.id]] == [
+        (2027, 2, date(2028, 1, 30)), (2026, 1, date(2027, 1, 30))]  # fmt: skip
+    assert bill.due == date(2029, 1, 30)
+    assert _owed(sam) == (1, 5000, [("Car insurance", 1, 25000), ("Car insurance", 2, 20000)])
+    # What is owed from another year is still on the list.
+    assert "2026/27" in _text(sam.shared_page(year=2027)).split("To pay back")[1]
+    # A split changed next year leaves this year's as it was.
+    monkeypatch.setattr("my_folio.money.this_month", lambda day=None: "2027-06")
+    sam.save(f"/budget/shared/{bill.id}/share", "0")
+    assert _owed(sam)[2] == [("Car insurance", 2, 20000)]
+
+
+def test_paying_back(sam, jo):
+    for name in ("Car insurance", "Car tax"):
+        _extra(sam, name, "200")
+        _pay(sam, name, 1)
+    tax = next(r["payment"].id for r in sam.budget().house.owing() if r["bill"].name == "Car tax")
+    jo.save(f"/budget/shared/payment/{tax}/settled", "1")
+    assert _owed(sam) == (2, 10000, [("Car insurance", 2, 10000)])
+    assert "Jo paid back £100" in _text(sam.shared_page())
+    assert "I marked Car tax for 2026/27 as paid back" in _text(jo.shared_page())
+    sam.save(f"/budget/shared/payment/{tax}/settled", "0")
+    assert _owed(sam)[1] == 20000
+    # One transfer for the lot, and a way back.
+    sam.save("/budget/shared/settled")
+    assert _owed(jo)[2] == [] and "Nothing owed" in sam.shared_page()
+    sam.save("/budget/shared/settled", ok=False)
+    sam.save("/undo")
+    assert _owed(jo)[1] == 20000
+    # If it turns out the other one paid, nothing has been paid back yet.
+    jo.save(f"/budget/shared/payment/{tax}/settled", "1")
+    _pay(sam, "Car tax", 2)
+    assert _owed(sam) == (2, 0, [("Car tax", 1, 10000), ("Car insurance", 2, 10000)])
+    assert "You're even" in sam.shared_page()
+
+
+def test_payments_from_before(sam, jo):
+    _extra(sam, "Car insurance", "420", "2027-01-30")
+    bill = sam.bill("Car insurance")
+    for _ in range(2):
+        sam.save(f"/budget/shared/{bill}/earlier")
+    now, before = (p.id for p in sam.budget().house.payments[bill])
+    sam.save(f"/budget/item/{sam.line('Car insurance')}/price/2025", "388")
+    jo.save(f"/budget/shared/payment/{now}/who", "2")
+    house = jo.budget().house
+    [found, older] = house.payments[bill]
+    assert (found.year, found.who, house.owes(house.bills[bill], found)) == (2025, 2, (1, 19400))
+    assert older.year == 2024 and _owed(sam)[2] == []  # already paid back
+    assert "Jo paid last time" in _text(sam.shared_page())
+    assert min(sam.budget().years) == 2026  # no empty budget page for each of them
+    page = sam.shared_page(bill=bill)
+    assert "Other payments" in page and 'value="388"' in page
+    jo.save(f"/budget/shared/payment/{before}/delete")
+    assert len(sam.budget().house.payments[bill]) == 1
+    # Not paid back after all, so it's on the list.
+    sam.save(f"/budget/shared/payment/{now}/settled", "0")
+    assert _owed(sam) == (1, 19400, [("Car insurance", 1, 19400)])
+
+
+def test_moving_between_the_two_lists(sam, jo):
+    item = sam.add("Cover", "120", True, "2027-01-14")
+    sam.share(item)
+    jo.save(f"/budget/item/{jo.line('Cover')}/renewed", "1")
+    bill = sam.bill("Cover")
+    sam.save(f"/budget/shared/{bill}/paid/2026", "1", ok=False)
+    sam.save(f"/budget/shared/{bill}/extra", "1")
+    assert _owed(sam) == (1, 6000, [("Cover", 1, 6000)])  # Jo ticked it off
+    sam.save(f"/budget/shared/{bill}/extra", "0")
+    assert _owed(sam)[2] == [] and "No extra" not in sam.shared_page()
+    sam.save(f"/budget/item/{sam.line('Cover')}/renewed", "0")
+    sam.save(f"/budget/shared/{bill}/extra", "1")
+    assert _owed(sam)[2] == []
+    assert "I moved Cover to Extras" in _text(sam.shared_page())
+
+
+def test_the_shared_file_from_0_11(bills, jo, app):
+    """Bills the other person paid direct, with a flat amount, become extras."""
+    cover = bills.line("Cover")
+    bills.save(f"/budget/item/{cover}/due", "2027-01-14")
+    bills.save(f"/budget/shared/{bills.bill('TV')}/extra", "0")
+    bills.save(f"/budget/item/{cover}/renewed", "1")
+    for name in ("Cover", "TV"):
+        bills.save(f"/budget/shared/{bills.bill(name)}/paid_by", "2")
+    with bills.db() as s:
+        home = household.load(bills.person, s)
+    for who in (bills, jo):
+        who.post("/sign-out")
+    with home.engine.begin() as c:
+        for line in ("DROP TABLE payments", "ALTER TABLE bills DROP COLUMN extra",
+                     "PRAGMA user_version = 1"):  # fmt: skip
+            c.exec_driver_sql(line)
+    old = home.path.read_bytes()
+    jo.sign_in("Jo")
+    assert "_update" in _latest(app, jo).path.name
+    bills.sign_in()
+    page = bills.shared_page()
+    assert {b.name for b in bills.budget().house.extras} == {"Cover", "TV"}
+    assert _owed(bills) == (1, 6000, [("Cover", 1, 6000)]) and "I owe Jo" in page
+    assert not household.behind(home) and home.path.read_bytes() != old
+    # Restoring that older backup brings it up to date again.
+    jo.post("/settings/restore", {"backup": _latest(app, jo).id})
+    assert "Cover" in jo.shared_page()
+
+
+def test_an_extra_no_longer_shared_goes_to_whoever_paid_last(sam, jo):
+    _extra(sam, "Vet", "200")
+    _pay(sam, "Vet", 2)
+    sam.save(f"/budget/item/{sam.line('Vet')}/share", "0")
+    assert "Vet" not in [i.name for i in sam.budget().items]
+    assert next(i for i in jo.budget().items if i.name == "Vet").shared_id is None
+
+
+def test_what_extras_refuse(sam, jo):
+    _extra(sam, "Vet", "200")
+    bill = sam.bill("Vet")
+    sam.save(f"/budget/shared/{bill}/paid/2026", "3", ok=False)
+    sam.save(f"/budget/shared/{bill}/paid/2060", "1", ok=False)
+    sam.save("/budget/shared/payment/99/settled", "1", ok=False)
+    sam.save("/budget/shared/nothing/earlier", ok=False)
+    jo.terms("usual", "10", ok=False)

@@ -1,5 +1,19 @@
 # Changes
 
+## 0.12.0
+
+- The Shared page has two lists. The flat amount counts towards **Household
+  regulars** only. **Extras** are bills either of you might pay.
+- Extras record who paid each time. Press a name when a bill is paid. Next time it
+  starts blank again, and earlier payments are kept with the bill.
+- A split for each extra, such as 60% and 40%, or the usual one.
+- Who owes whom: a total, with the bills that make it up below it. Tick each one
+  when it's paid back, or all of them at once.
+- A small bar shows how every shared bill is split. A part stays pale until that
+  person has paid it.
+- Your own Monthly counts your part of an extra, whoever paid it.
+- Bills the other person paid direct become extras when you update.
+
 ## 0.11.0
 
 - Shared bills. Add one other person in Setup, then press the two-person button

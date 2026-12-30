@@ -65,7 +65,9 @@ class Budget:
     @property
     def years(self):
         """From the first year with a figure to next year, for planning ahead."""
-        first = min((y for by in self.prices.values() for y in by), default=self.now)
+        # Past payments of an extra bill are listed with it, without a page each.
+        items = [i for i in self.items if not (i.bill and i.bill.extra)]
+        first = min((y for i in items for y in self.prices[i.id]), default=self.now)
         return range(min(first, self.now), self.now + 2)
 
     def of(self, category):
@@ -113,7 +115,7 @@ class Budget:
         begins = money.year_begins(year)
         if not item.yearly:
             return item.due if begins <= item.due < money.year_begins(year + 1) else None
-        return on_day(item.due, year if item.due.month >= 4 else year + 1)
+        return money.on_day(item.due, year if item.due.month >= 4 else year + 1)
 
     def awaiting(self, item):
         """A contract that was renewed and hasn't been given its new end date."""
@@ -335,15 +337,7 @@ def next_after(due, today):
     """A yearly date that has gone by, moved on to when it next comes round."""
     if due >= today:
         return due
-    return next(d for y in (today.year, today.year + 1) if (d := on_day(due, y)) >= today)
-
-
-def on_day(day, year):
-    """The same day in another year. 29 February becomes the 28th."""
-    try:
-        return day.replace(year=year)
-    except ValueError:
-        return day.replace(year=year, day=28)
+    return next(d for y in (today.year, today.year + 1) if (d := money.on_day(due, y)) >= today)
 
 
 def percent(part, whole):

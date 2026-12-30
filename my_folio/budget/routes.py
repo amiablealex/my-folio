@@ -11,7 +11,7 @@ from ..household import house
 from ..models import Account, BudgetItem, Category, ItemPrice, Pot, PotMove, Renewal
 from ..problem import Problem
 from ..web import back, day, get, last_place, move_up, save, text, undoable
-from .sums import KINDS, Budget, next_after, on_day
+from .sums import KINDS, Budget, next_after
 
 bp = Blueprint("budget", __name__, url_prefix="/budget")
 
@@ -263,14 +263,13 @@ def renewed(item_id):
                 house().tick(bill, row.due, budget.today)
             else:
                 db().merge(Renewal(item_id=item.id, due=row.due, ticked=budget.today))
-            if row.yearly:
-                row.due = on_day(row.due, row.due.year + 1)
+                if row.yearly:
+                    row.due = money.on_day(row.due, row.due.year + 1)
+    elif tick and bill:
+        house().untick(bill)
     elif tick:
         row.due = tick.due
-        if bill:
-            house().untick(bill)
-        else:
-            db().delete(tick)
+        db().delete(tick)
     save()
     return back()
 

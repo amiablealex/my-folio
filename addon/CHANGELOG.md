@@ -1,3 +1,7 @@
+## 0.12.0
+
+- Shared bills: regular bills and extras are kept apart, with who owes whom for each extra.
+
 ## 0.11.0
 
 - Share bills with someone else who has their own login.

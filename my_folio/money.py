@@ -119,6 +119,14 @@ def year_begins(start):
     return date(start, 4, 1)
 
 
+def on_day(day, year):
+    """The same day in another year. 29 February becomes the 28th."""
+    try:
+        return day.replace(year=year)
+    except ValueError:
+        return day.replace(year=year, day=28)
+
+
 def month_end(month):
     y, m = map(int, add_months(month, 1).split("-"))
     return date(y, m, 1) - timedelta(days=1)

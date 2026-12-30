@@ -81,10 +81,14 @@ class SignIns:
         fresh = not person.db_path.exists()
         if not fresh:
             vault.load_home()
-        if database.pending(vault.engine):
+        shared = vault.home and household.behind(vault.home)
+        if (pending := database.pending(vault.engine)) or shared:
             if not fresh:
                 backups.make(self.backup_dir, person, vault.key, "update", vault.home)
-            database.upgrade(vault.engine, person.db_path)
+            if pending:
+                database.upgrade(vault.engine, person.db_path)
+            if shared:
+                household.update(vault.home)
         vault.load_settings()
 
     def get(self, token):

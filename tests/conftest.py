@@ -103,7 +103,7 @@ class Pages(Browser):
 
     def __init__(self, app):
         super().__init__(app)
-        self.looking = []
+        self.looking = app.extensions.setdefault("looking", [])  # one list for everyone
 
     def let_go(self, url):
         """Windows won't replace or delete a file that a test still has open."""

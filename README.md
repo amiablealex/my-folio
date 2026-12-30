@@ -9,7 +9,7 @@ has no accounts, tracking or syncing.
   else on the server can open it, including whoever runs the Pi.
 - Flask, SQLite (SQLCipher), plain CSS and a little JavaScript. No build step.
 
-**Status: 0.11.** Everything works, in all three places.
+**Status: 0.12.** Everything works, in all three places.
 
 - [Installing and updating on a Pi](DEPLOY.md)
 - [Installing on Windows, and making a release](docs/windows.md)
@@ -44,7 +44,7 @@ ruff check . && pytest
 | `my_folio/backups.py` | Making, checking, thinning and reading backups |
 | `my_folio/money.py` | Every calculation, as plain tested functions |
 | `my_folio/book.py` | One person's balances, carried forward and added up |
-| `my_folio/household.py` | Shared bills: their own encrypted file, the split and the activity list |
+| `my_folio/household.py` | Shared bills: their own encrypted file, the split, who owes whom and the activity list |
 | `my_folio/budget/sums.py` | The budget, bank pots and renewals, worked out for a year |
 | `my_folio/investments/sums.py` | The ISA mix, rebalancing and the ISA allowance |
 | `my_folio/investments/fees.py` | Platform and fund charges, and the ready-made charging plans |

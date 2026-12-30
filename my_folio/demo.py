@@ -8,8 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import db as database
-from . import defaults, household
-from .budget.sums import Budget, next_after, on_day
+from . import defaults, household, money
+from .budget.sums import Budget, next_after
 from .investments.fees import PERCENT
 from .models import (
     Account,
@@ -154,6 +154,7 @@ BUDGET = {
 POTS = {"Bills": {12: 180}, "Yearly costs": {7: 450, 9: 130, 12: 300}}
 
 SHARED = ("Gas and electricity", "Council tax", "Broadband", "Home insurance")
+EXTRAS = ("Car insurance", "Car service and MOT", "Breakdown cover")
 
 TARGETS = {"Operational": 4000, "1. Security": 18000, "3. Goals": 30000, "5. Freedom": 400000}
 
@@ -197,7 +198,7 @@ def _budget(session, accounts, today):
             priced(item, *pounds)
             if item.yearly and item.due and item.due < today:
                 item.due = next_after(item.due, today)
-                last = on_day(item.due, item.due.year - 1)
+                last = money.on_day(item.due, item.due.year - 1)
                 session.add(Renewal(item_id=item.id, due=last, ticked=last))
     session.flush()
 
@@ -331,17 +332,29 @@ def fill(session, today=None):
 
 
 def _share(session, person):
-    """Four bills split with someone, who pays a flat amount towards them."""
+    """Regular bills split with someone who pays a flat amount towards them, and
+    extras that either of the two might pay."""
     home = household.create(person, session, "Robin")
     with home.session() as s:
         house = household.House(s, home, person.id)
-        for name in SHARED:
-            house.share(session, session.scalar(select(BudgetItem).where(BudgetItem.name == name)))
+        for name in SHARED + EXTRAS:
+            item = session.scalar(select(BudgetItem).where(BudgetItem.name == name))
+            house.share(session, item, name in EXTRAS)
         house.reload()
         year = year_start(this_month())
         house.set_terms(year, flat=75_00)
-        broadband = next(b for b in house.bills.values() if b.name == "Broadband")
-        broadband.care, broadband.provider = 2, "Fernlink"
+        bills = {b.name: b for b in house.bills.values()}
+        bills["Broadband"].care, bills["Broadband"].provider = 2, "Fernlink"
+        bills["Breakdown cover"].care = 2
+        car = bills["Car insurance"]
+        car.share_bp = 40_00
+        house.add_earlier(car, money.today())
+        s.commit()
+        house.reload()
+        house.payments[car.id][-1].who = 2
+        house.share_again(year)
+        if service := house.payment(bills["Car service and MOT"], year):
+            service.who = house.ticks[service.bill_id].who = 2
         s.commit()
         house.reload()
         house.line_up(session)

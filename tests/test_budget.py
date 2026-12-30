@@ -4,7 +4,8 @@ import pytest
 from conftest import TODAY
 from sqlalchemy import select
 
-from my_folio.budget.sums import Budget, next_after, on_day, price_year
+from my_folio import money
+from my_folio.budget.sums import Budget, next_after, price_year
 from my_folio.models import BudgetItem, Category, ItemPrice, Pot, PotMove, Renewal, Setting
 
 
@@ -214,8 +215,8 @@ def test_when_things_renew(budget):
 
 
 def test_a_leap_day_bill():
-    assert on_day(date(2024, 2, 29), 2027) == date(2027, 2, 28)
-    assert on_day(date(2024, 2, 29), 2028) == date(2028, 2, 29)
+    assert money.on_day(date(2024, 2, 29), 2027) == date(2027, 2, 28)
+    assert money.on_day(date(2024, 2, 29), 2028) == date(2028, 2, 29)
     assert next_after(date(2024, 2, 29), TODAY) == date(2027, 2, 28)
 
 
