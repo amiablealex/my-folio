@@ -15,6 +15,18 @@
 
 On a Pi, the app makes no outgoing connections.
 
+## Shared bills
+
+- They are in an encrypted file of their own, with its own random key. Each of the
+  two people keeps a copy of that key inside their own encrypted database, so
+  neither needs the other's password and neither can open anything else.
+- The invite code carries the key in locked form. It works once, for 24 hours, and
+  is held in memory only.
+- **Stop sharing** locks the file with a new key. The other person's copy of the key
+  can't open it again. A backup they made earlier still opens,
+  showing the bills as they were then.
+- Don't put passwords or bank details in the notes: both of you can read them.
+
 ## On Windows
 
 - The server answers only the my-folio window. Other programs, web pages and other

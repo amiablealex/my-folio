@@ -11,7 +11,7 @@ import time
 
 from sqlalchemy.orm import Session
 
-from . import backups, defaults
+from . import backups, defaults, household
 from . import db as database
 from .models import Setting
 
@@ -32,6 +32,7 @@ class Vault:
         # through a backup or restore.
         self.lock = threading.RLock()
         self.lock_minutes = LOCK_DEFAULT
+        self.home = None  # the household, if they are in one
         self.undo = None  # see web.undoable
         self.repeat = None  # a correction that may apply to the next month too
 
@@ -40,6 +41,10 @@ class Vault:
             defaults.ensure(s)
             row = s.get(Setting, "lock_minutes")
             self.lock_minutes = int(row.value) if row else LOCK_DEFAULT
+
+    def load_home(self):
+        with Session(self.engine) as s:
+            self.home = household.load(self.person, s)
 
 
 class SignIn:
@@ -74,9 +79,11 @@ class SignIns:
     def _prepare(self, vault):
         person = vault.person
         fresh = not person.db_path.exists()
+        if not fresh:
+            vault.load_home()
         if database.pending(vault.engine):
             if not fresh:
-                backups.make(self.backup_dir, person, vault.key, "update")
+                backups.make(self.backup_dir, person, vault.key, "update", vault.home)
             database.upgrade(vault.engine, person.db_path)
         vault.load_settings()
 
@@ -112,16 +119,16 @@ class SignIns:
             self.end(token)
 
     def _close(self, vault):
-        with vault.lock:
+        with vault.lock, household.LOCK:
             try:
                 if vault.person.vault_path.exists() and backups.changed(
-                    self.backup_dir, vault.person
+                    self.backup_dir, vault.person, vault.home
                 ):
-                    backups.make(self.backup_dir, vault.person, vault.key, "auto")
+                    backups.make(self.backup_dir, vault.person, vault.key, "auto", vault.home)
             except Exception:
                 # Never stop someone signing out, but do leave a trace.
                 log.exception("Automatic backup failed")
-            vault.key = vault.engine = vault.undo = vault.repeat = None
+            vault.key = vault.engine = vault.home = vault.undo = vault.repeat = None
 
     def sweep(self):
         with self._lock:
@@ -196,17 +203,21 @@ class Invites:
         self._codes = {}
         self._lock = threading.Lock()
 
-    def make(self, code):
+    def make(self, code, gift):
+        """gift is the household's key, locked with the code itself."""
         with self._lock:
-            now = self.clock()
-            self._codes = {c: t for c, t in self._codes.items() if now - t < self.LIFE}
-            self._codes[code] = now
+            self._codes = {code: (self.clock(), gift)}  # the one before stops working
 
-    def valid(self, code):
+    def gift(self, code):
+        """What the code is for, or None if it's wrong or has expired."""
         with self._lock:
-            made = self._codes.get(code)
-            return made is not None and self.clock() - made < self.LIFE
+            made, gift = self._codes.get(code, (None, None))
+            return gift if made is not None and self.clock() - made < self.LIFE else None
 
     def use(self, code):
         with self._lock:
             self._codes.pop(code, None)
+
+    def clear(self):
+        with self._lock:
+            self._codes = {}

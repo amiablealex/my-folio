@@ -4,6 +4,7 @@ from .. import backups, money, web
 from ..book import Book, Plan, asset_class
 from ..budget.sums import Budget
 from ..db import db
+from ..household import house
 from ..investments.sums import Isa
 from ..models import Account
 from ..savings.sums import ending
@@ -81,7 +82,7 @@ def _coming(book, most=8):
         {"day": c["day"], "text": f"{c['item'].name} renews", "price": c["price"],
          "monthly": not c["item"].yearly, "soon": c["day"] < today,
          "url": url_for("budget.renewals")}
-        for c in Budget(db()).coming_up()
+        for c in Budget(db(), house=house()).coming_up()
     ]  # fmt: skip
     for a in ending(book.accounts, today):
         card = a.type.page == "cards"

@@ -9,9 +9,10 @@
 <p class="tip">These are kept on {{ place }}, so download one now and then and keep it somewhere else, such as a USB stick. It opens with the password you had when it was made.</p>
 <p class="b{{ " hot" if not copied }}">{% if copied %}Last downloaded {{ copied.day }} {{ copied.strftime("%b %Y") }}{% else %}Not downloaded yet{% endif %}</p>
 {% if backups %}<div class="scroll tall"><table class="t"><thead><tr><th scope="col">Made</th><th scope="col" class="l">Why</th><th scope="col"><span class="vh">Actions</span></th></tr></thead><tbody>
-{% for b in backups %}<tr><td class="n">{{ b.when.day }} {{ b.when.strftime("%b %Y, %H:%M") }}</td><td class="l soft">{{ b.reason }}</td><td><div class="row nw end"><a class="btn x" href="{{ url_for('settings.download', backup_id=b.id) }}">Download</a><form method="post" action="{{ url_for('settings.restore') }}" data-sure="Restore">{{ ui.csrf() }}<input type="hidden" name="backup" value="{{ b.id }}"><button class="btn x">Restore</button></form></div></td></tr>{% endfor %}
+{% for b in backups %}<tr><td class="n">{{ b.when.day }} {{ b.when.strftime("%b %Y, %H:%M") }}</td><td class="l soft">{{ b.reason }}</td><td><div class="row nw end"><a class="btn x" href="{{ url_for('settings.download', backup_id=b.id) }}">Download</a><form method="post" action="{{ url_for('settings.restore') }}" data-sure="Restore">{{ ui.csrf() }}<input type="hidden" name="backup" value="{{ b.id }}"><button class="btn x">Restore</button>{% if g.vault.home and g.vault.home.me == 1 %}<button class="btn x" name="shared" value="1" data-sure="Shared bills too" title="Also puts the shared bills back, for both of you">+ Shared</button>{% endif %}</form></div></td></tr>{% endfor %}
 </tbody></table></div>{% else %}<p class="soft">None yet. One is made when you sign out after a change.</p>{% endif %}
 <form method="post" enctype="multipart/form-data" action="{{ url_for('settings.restore') }}" class="row nw">{{ ui.csrf() }}<input class="in" type="file" name="file" accept=".zip" aria-label="Backup file" required><button class="btn">Restore file</button></form>
+{% if g.vault.home %}<p class="tip">{% if g.vault.home.me == 1 %}Backups include the shared bills. <b>Restore</b> leaves those as they are now, and <b>+ Shared</b> puts them back too, for both of you.{% else %}Restoring leaves the shared bills as they are now.{% endif %}</p>{% endif %}
 </section>
 <div class="col">
 <section class="card">
@@ -32,8 +33,6 @@
 <p class="tip">Your old code stops working straight away. Have paper or your password manager ready for the new one.</p>
 {{ ui.field("Current password", "current", "password", autocomplete="current-password") }}
 <button class="btn go">Replace the old code</button></form></details></section>
-<section class="card"><div class="row btw"><h2>Invite someone</h2><form method="post" action="{{ url_for('settings.invite') }}">{{ ui.csrf() }}<button class="btn">Make a code</button></form></div>
-{% if invite %}<output class="code" id="invite">{{ invite }}</output><div class="row btw"><span class="soft">Works once, for 24 hours. They choose New login on the sign-in page.</span><button class="btn" type="button" data-copy="invite">Copy</button></div>{% endif %}</section>
 <section class="card"><details><summary><h2>Delete login</h2></summary>
 <form method="post" action="{{ url_for('settings.delete') }}" class="form" data-sure="Delete {{ g.person.name }}">{{ ui.csrf() }}
 <p>Removes {{ g.person.name }} and all their data. Backups stay in the backup folder.</p>

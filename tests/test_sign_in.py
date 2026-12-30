@@ -1,7 +1,7 @@
 import re
 
 import pytest
-from conftest import PASSWORD, Browser, code_in
+from conftest import PASSWORD, Browser, code_in, invited
 
 
 def test_first_visit_goes_to_setup(browser):
@@ -157,7 +157,7 @@ def test_second_person_needs_an_invite_and_sees_nothing_of_the_first(sam, app):
     form = {"name": "Jo", "password": PASSWORD, "again": PASSWORD}
     assert "invite code is wrong" in jo.post("/new-login", form).text
     assert len(app.people.all()) == 1
-    code = code_in(sam.post("/settings/invite"))
+    code = code_in(invited(sam))
     jo.create("Jo", invite=code)
     assert jo.signed_in()
     page = jo.get("/settings").text
@@ -171,7 +171,7 @@ def test_second_person_needs_an_invite_and_sees_nothing_of_the_first(sam, app):
 
 
 def test_invites_expire(sam, app, clock):
-    code = code_in(sam.post("/settings/invite"))
+    code = code_in(invited(sam))
     clock.now += 24 * 60 * 60
     form = {"name": "Jo", "password": PASSWORD, "again": PASSWORD, "invite": code}
     assert "invite code is wrong" in Browser(app).post("/new-login", form).text

@@ -1,7 +1,7 @@
 {% import "_ui.html" as ui with context %}
 {# The heading shared by the three budget pages. #}
 {% macro head(view, year, before, after) %}
-<div class="row btw pg"><div class="row"><h1>Budget</h1><div class="seg" role="group" aria-label="View">{% for key, name in (("page", "Monthly"), ("pots", "Bank pots"), ("renewals", "Renewals")) %}<a href="{{ url_for('budget.' ~ key, year=year) }}"{% if key == view %} class="on" aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</div></div>
+<div class="row btw pg"><div class="row"><h1>Budget</h1><div class="seg" role="group" aria-label="View">{% for key, name in (("page", "Monthly"), ("pots", "Bank pots"), ("renewals", "Renewals"), ("shared", "Shared")) %}<a href="{{ url_for('budget.' ~ key, year=year) }}"{% if key == view %} class="on" aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</div></div>
 <div class="row nw">{% if view != "renewals" %}{{ ui.step(before and url_for("budget." ~ view, year=before), True, "Previous year") }}<span class="b n">{{ year|year_name }}</span>{{ ui.step(after and url_for("budget." ~ view, year=after), False, "Next year") }}{% endif %}{{ ui.eye() }}</div></div>
 {% endmacro %}
 
@@ -12,4 +12,12 @@
 
 {% macro due(item, day, cls="", whole=False) %}<input type="date" class="in {{ cls }}{{ '' if day else ' em' }}" id="due-{{ item.id }}" data-save="{{ url_for('budget.edit_item', item_id=item.id, field='due') }}"{{ ' data-whole' if whole }} value="{{ day or '' }}" min="2000-01-01" max="2100-12-31" aria-label="{{ item.name }} renewal date" title="Renewal date, if it has one">{% endmacro %}
 
-{% macro remove(item) %}<button class="btn x" type="button" data-post="{{ url_for('budget.delete_item', item_id=item.id) }}" aria-label="Delete {{ item.name }}" title="Deletes it from every year">×</button>{% endmacro %}
+{% macro people() %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.2 3.2 0 100-6.4A3.2 3.2 0 009 11zM2.8 19.5c.4-3.6 2.8-5.6 6.2-5.6s5.8 2 6.2 5.6M15.6 4.9a3.2 3.2 0 010 5.9M17.6 14.4c2 .7 3.3 2.4 3.6 5.1"/></svg>{% endmacro %}
+
+{# The two-person button: shared or not. #}
+{% macro share(item, name) %}{% set on = item.bill is not none %}<button class="sh{{ ' on' if on }}" type="button" data-post="{{ url_for('budget.share', item_id=item.id) }}" value="{{ '0' if on else '1' }}" aria-pressed="{{ 'true' if on else 'false' }}" aria-label="{{ item.name }}: shared with {{ name }}" title="{{ 'Shared with ' ~ name if on else 'Share with ' ~ name }}">{{ people() }}</button>{% endmacro %}
+
+{# How long until it renews, or when it was ticked off. #}
+{% macro away(r) %}{% if r.ticked %}<span class="ok b">✓ {{ r.ticked|short_day }}</span>{% if r.who %}<span class="soft s">, by {{ budget.house.name(r.who, "me") }}</span>{% endif %}{% if r.waiting %} <span class="pill soon">New date?</span>{% endif %}{% else %}<span class="pill{{ ' late' if r.days < 0 else ' soon' if r.group == 'Soon' }}">{% if r.days %}{{ r.days|abs }} day{{ "" if r.days|abs == 1 else "s" }}{{ " ago" if r.days < 0 }}{% else %}today{% endif %}</span>{% endif %}{% endmacro %}
+
+{% macro remove(item) %}<button class="btn x" type="button" data-post="{{ url_for('budget.delete_item', item_id=item.id) }}" aria-label="Delete {{ item.name }}" title="{{ "Deletes it for both of you" if item.bill else "Deletes it from every year" }}">×</button>{% endmacro %}

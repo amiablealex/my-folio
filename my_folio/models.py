@@ -360,6 +360,9 @@ class BudgetItem(Base):
 
     due is when it next renews. A yearly item comes round on that day every year; a
     monthly one has a contract that ends on that date.
+
+    With a shared_id only the place in the budget is kept here. The rest is with
+    the shared bill (see household.py).
     """
 
     __tablename__ = "budget_items"
@@ -374,6 +377,8 @@ class BudgetItem(Base):
     yearly: Mapped[bool] = mapped_column(default=False)
     due: Mapped[date | None]
     position: Mapped[int] = mapped_column(default=0)
+    shared_id: Mapped[str | None] = mapped_column(unique=True)
+    bill = None  # the shared bill, once Budget has filled it in
 
 
 class ItemPrice(Base):

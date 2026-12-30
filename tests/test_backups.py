@@ -5,7 +5,7 @@ import zipfile
 from datetime import datetime, timedelta
 
 import pytest
-from conftest import PASSWORD, Browser, code_in
+from conftest import PASSWORD, Browser, code_in, invited
 from sqlalchemy.orm import Session
 
 from my_folio import backups
@@ -83,7 +83,7 @@ def test_download_then_start_again_on_a_new_server(sam, app, tmp_path, make_app)
 
 def test_restoring_a_login_that_exists_is_refused(sam, app):
     sam.post("/settings/backup")
-    invite = code_in(sam.post("/settings/invite"))
+    invite = code_in(invited(sam))
     raw = files(app)[0].path.read_bytes()
     r = Browser(app).post(
         "/new-login",
@@ -106,7 +106,7 @@ def test_a_large_file_can_be_uploaded(sam):
 
 
 def test_backups_belong_to_one_person(sam, app):
-    invite = code_in(sam.post("/settings/invite"))
+    invite = code_in(invited(sam))
     jo = Browser(app).create("Jo", invite=invite)
     sam.post("/settings/backup")
     mine = files(app, app.people.by_name("Sam"))[0]
@@ -136,7 +136,7 @@ def test_junk_uploads_change_nothing(sam, app, raw):
 
 def test_a_damaged_backup_is_noticed(sam, app):
     sam.post("/settings/backup")
-    info, db_bytes = backups.read(files(app)[0].path)
+    info, db_bytes, _ = backups.read(files(app)[0].path)
     bad = bytearray(db_bytes)
     bad[len(bad) // 2] ^= 1
     key = app.people.all()[0].unlock(PASSWORD)

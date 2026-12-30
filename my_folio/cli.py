@@ -28,7 +28,7 @@ def register_cli(app):
         if not found:
             raise click.ClickException("No such login or backup. Try: flask backups")
         try:
-            _, db_bytes = backups.read(found.path)
+            db_bytes = backups.read(found.path).db
         except VaultError as exc:
             raise click.ClickException(str(exc)) from exc
         aside = person.db_path.with_name("folio.db.replaced")

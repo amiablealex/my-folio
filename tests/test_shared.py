@@ -1,0 +1,559 @@
+import io
+import re
+from datetime import date
+
+import pytest
+from conftest import PASSWORD, Pages, code_in, invited
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from my_folio import backups, household
+from my_folio import db as database
+from my_folio.budget.sums import Budget
+from my_folio.models import BudgetItem, Category, ItemPrice, Renewal, Setting
+
+
+class Someone(Pages):
+    """A browser signed in as one of the two."""
+
+    who = "Sam"
+
+    @property
+    def person(self):
+        return self.app.people.by_name(self.who)
+
+    def db(self):
+        s = Session(database.make_engine(self.person.db_path, self.person.unlock(PASSWORD)))
+        self.looking.append(s)
+        return s
+
+    def house(self):
+        own = self.db()
+        home = household.load(self.person, own)
+        s = home.session()
+        self.looking.append(s)
+        house = household.House(s, home, self.person.id)
+        house.line_up(own)
+        return own, house
+
+    def budget(self):
+        self.kept = own, house = self.house()
+        return Budget(own, date(2026, 12, 29), house)
+
+    def line(self, name):
+        with self.db() as s:
+            shared = {b.name: b.id for b in self.house()[1].bills.values()} if self.home() else {}
+            by = BudgetItem.shared_id == shared.get(name, "")
+            return s.scalar(select(BudgetItem.id).where((BudgetItem.name == name) | by))
+
+    def home(self):
+        with self.db() as s:
+            return s.get(Setting, "household")
+
+    def add(self, name, amount, yearly=False, due=None, year=2026):
+        with self.db() as s:
+            category = s.scalar(select(Category.id).where(Category.name == "Essential bills"))
+        self.save(f"/budget/category/{category}/item")
+        with self.db() as s:
+            item = s.scalar(select(BudgetItem.id).order_by(BudgetItem.id.desc()))
+        self.save(f"/budget/item/{item}/name", name)
+        if yearly:
+            self.save(f"/budget/item/{item}/often", "year")
+        if due:
+            self.save(f"/budget/item/{item}/due", due)
+        self.save(f"/budget/item/{item}/price/{year}", amount)
+        return item
+
+    def share(self, *items):
+        for item in items:
+            self.save(f"/budget/item/{item}/share", "1")
+
+    def bill(self, name):
+        return next(b.id for b in self.house()[1].bills.values() if b.name == name)
+
+    def terms(self, field, value, year=2026, **kw):
+        return self.save(f"/budget/shared/terms/{year}/{field}", value, **kw)
+
+    def monthly(self):
+        """Take-home, each category that costs anything, and what is left, in £."""
+        fall = self.budget().waterfall(2026)
+        steps = {s["category"].name: s["value"] / 1200 for s in fall["steps"] if s["value"]}
+        return fall["home"] / 1200, steps, fall["left"] / 1200
+
+    def shared_page(self, **query):
+        return self.c.get("/budget/shared", query_string=query).text
+
+
+@pytest.fixture
+def sam(app, pages):
+    pages.__class__ = Someone
+    pages.save("/setup/household", name="Jo")
+    with pages.db() as s:
+        pay = s.scalar(select(BudgetItem.id).where(BudgetItem.name == "Salary"))
+    pages.save(f"/budget/item/{pay}/price/2026", "2000")
+    return pages
+
+
+@pytest.fixture
+def jo(app, sam):
+    code = code_in(sam.post("/setup/household/invite"))
+    jo = Someone(app)
+    jo.who = "Jo"
+    jo.create("Jo", invite=code)
+    yield jo
+    for s in jo.looking:
+        s.close()
+
+
+@pytest.fixture
+def bills(sam):
+    """Made-up bills: £300 a month between two people."""
+    items = sam.add("Energy", "70"), sam.add("Council tax", "200"), sam.add("Cover", "120", True)
+    sam.share(*items)
+    sam.save("/budget/shared/add", "new")
+    tv = sam.line("New bill")
+    sam.save(f"/budget/item/{tv}/name", "TV")
+    sam.save(f"/budget/item/{tv}/price/2026", "20")
+    sam.save(f"/budget/shared/{sam.bill('TV')}/paid_by", "2")
+    return sam
+
+
+# ── Without a household nothing changes ──────────────────────────────────
+
+
+def test_nothing_to_share_until_someone_is_added(pages):
+    assert "Share bills with someone" in pages.get("/budget/shared").text
+    pages.__class__ = Someone
+    item = pages.add("Energy", "70")
+    page = pages.get("/budget?open=2").text
+    assert "Energy" in page and 'class="sh"' not in page
+    pages.save(f"/budget/item/{item}/share", "1", ok=False)
+    pages.save("/budget/shared/add", "new", ok=False)
+
+
+def test_adding_someone_changes_no_figures(sam):
+    item = sam.add("Energy", "70")
+    assert sam.monthly() == (2000, {"Essential bills": 70}, 1930)
+    sam.share(item)
+    assert sam.monthly() == (2000, {"Essential bills": 70}, 1930)
+    assert 'aria-pressed="true"' in sam.get("/budget?open=2").text
+    sam.save("/setup/household", name="Al", ok=False)  # one is the most
+
+
+# ── The sums ─────────────────────────────────────────────────────────────
+
+
+def test_a_flat_amount(bills, jo):
+    bills.terms("flat", "100")
+    sums = bills.budget().house.summary(2026)
+    # Jo pays £100 across and £20 direct, of £300.
+    assert (sums["total"], sums["parts"]) == (30000, {1: 18000, 2: 12000})
+    assert sums["percent"][2] == 40 and sums["direct"] == 2000
+    # Sam gets £100 in, and pays £280 of bills in full.
+    assert bills.monthly() == (2100, {"Essential bills": 280}, 1820)
+    assert jo.monthly() == (0, {"Essential bills": 120}, -120)
+    mine, theirs = bills.get("/budget?open=2").text, jo.get("/budget?open=2").text
+    assert "From Jo" in mine and ">TV<" not in mine and 'value="TV"' not in mine
+    assert "To Sam" in theirs and 'value="TV"' in theirs and "Energy" not in theirs
+    assert "I pay Sam" in jo.shared_page() and "Jo also pays" in bills.shared_page()
+
+
+def test_a_share_of_each_bill(bills, jo):
+    bills.terms("flat", "100")
+    bills.terms("method", "split")
+    bills.terms("usual_bp", "40")
+    bills.save(f"/budget/shared/{bills.bill('Cover')}/share_bp", "50")
+    # Jo: 40% of 70 + 200 + 20, and half of 10.
+    sums = bills.budget().house.summary(2026)
+    assert sums["parts"] == {1: 17900, 2: 12100}
+    # Less the £20 Jo pays direct.
+    assert (sums["owed"], sums["owes"]) == (10100, 2)
+    assert bills.monthly() == (2000, {"Essential bills": 179}, 1821)
+    assert jo.monthly() == (0, {"Essential bills": 121}, -121)
+    page = bills.get("/budget?open=2").text
+    assert "From Jo" not in page and "my 60%" in page and "my 50%" in page
+    assert "my 40%" in jo.get("/budget?open=2").text
+    assert "Jo owes me" in bills.shared_page() and "I owe Sam" in jo.shared_page()
+
+
+def test_the_two_ways_agree(bills, jo):
+    """When the flat amount is exactly what is owed, both leave the same."""
+    bills.terms("flat", "100")
+    flat = bills.monthly()[2], jo.monthly()[2]
+    bills.terms("method", "split")
+    bills.terms("usual_bp", "40")
+    assert (bills.monthly()[2], jo.monthly()[2]) == flat
+
+
+def test_paying_more_than_the_bills(bills):
+    bills.terms("flat", "300")
+    sums = bills.budget().house.summary(2026)
+    assert sums["parts"] == {1: 0, 2: 30000} and sums["over"] == 2000
+    assert "more than the bills" in bills.shared_page()
+
+
+def test_who_owes_whom_can_go_the_other_way(bills, jo):
+    bills.terms("method", "split")
+    bills.terms("usual_bp", "5")
+    sums = bills.budget().house.summary(2026)
+    assert (sums["owed"], sums["owes"]) == (500, 1)
+    assert "I owe Jo" in bills.shared_page() and "Sam owes me" in jo.shared_page()
+
+
+def test_parts_always_add_up(bills):
+    bills.terms("method", "split")
+    bills.terms("usual_bp", "33.33")
+    house = bills.budget().house
+    for bill in house.bills.values():
+        for pence in (1, 99, 1001, 7277):
+            assert house.part(pence, bill, 2026, 1) + house.part(pence, bill, 2026, 2) == pence
+
+
+def test_each_year_keeps_its_own_way_and_carries_on(bills):
+    bills.terms("flat", "100")
+    bills.terms("method", "split", year=2027)
+    bills.terms("usual_bp", "40", year=2027)
+    house = bills.budget().house
+    assert [house.terms(y).method for y in (2025, 2026, 2027, 2028)] == [
+        "flat", "flat", "split", "split"]  # fmt: skip
+    assert [house.flat(y) for y in (2025, 2026, 2027)] == [0, 10000, 0]
+    bills.terms("flat", "100", year=2040, ok=False)
+
+
+def test_pots_and_charts_use_my_part(bills):
+    bills.terms("method", "split")
+    bills.terms("usual_bp", "40")
+    bills.save(f"/budget/item/{bills.line('Cover')}/due", "2027-02-01")
+    budget = bills.budget()
+    chart = budget.bills_chart(budget.items, 2026)
+    assert chart["whole"] == 7200  # 60% of £120
+    assert budget.coming_up()[0]["price"] == 12000  # what the bill itself will be
+
+
+# ── One bill, seen by both ───────────────────────────────────────────────
+
+
+def test_either_can_change_a_bill(bills, jo):
+    item = jo.line("Energy")
+    jo.save(f"/budget/item/{item}/price/2026", "75")
+    jo.save(f"/budget/item/{item}/due", "2027-03-02")
+    jo.save(f"/budget/shared/{jo.bill('Energy')}/provider", "Volt")
+    jo.save(f"/budget/shared/{jo.bill('Energy')}/care", "2")
+    budget = bills.budget()
+    energy = next(i for i in budget.items if i.name == "Energy")
+    assert budget.price(energy, 2026) == 7500 and energy.due == date(2027, 3, 2)
+    page = bills.shared_page(bill=energy.bill.id, log="all")
+    assert 'value="Volt"' in page
+    log = re.sub(r"<[^>]+>|\s+", " ", page.split('id="log"')[1])
+    log = " ".join(log.split())
+    assert "Jo changed Energy for 2026/27 from £70 to £75" in log
+    assert "Jo took on looking after Energy" in log
+    assert "Jo changed the date of Energy to 2 Mar 2027" in log
+    assert "Jo joined" in log and "I shared Energy" in log
+
+
+def test_only_the_first_person_sets_the_terms(bills, jo):
+    for field, value in (("flat", "1"), ("method", "split"), ("usual_bp", "1")):
+        jo.terms(field, value, ok=False)
+    for path in ("invite", "stop", "remove", "name"):
+        jo.save(f"/setup/household/{path}", "X", ok=False)
+    assert "Sharing bills with" in jo.get("/setup").text
+
+
+def test_a_tick_is_the_same_for_both(bills, jo):
+    bills.save(f"/budget/item/{bills.line('Cover')}/due", "2027-01-14")
+    jo.save(f"/budget/item/{jo.line('Cover')}/renewed", "1")
+    done = bills.budget().to_renew()["Done"]
+    assert [r["item"].name for r in done] == ["Cover"]
+    assert done[0]["item"].due == date(2028, 1, 14)
+    assert "by Jo" in bills.get("/budget/renewals").text
+    assert "by me" in jo.get("/budget/renewals").text
+    bills.save(f"/budget/item/{bills.line('Cover')}/renewed", "0")
+    assert jo.budget().to_renew()["Soon"][0]["item"].due == date(2027, 1, 14)
+    log = jo.shared_page(log="all").split('id="log"')[1]
+    assert "Sam marked Cover as not renewed" in log and "I marked Cover as renewed" in log
+    # A mistake put right by the same person leaves nothing behind.
+    lines = log.count("Cover as")
+    for value in "10":
+        jo.save(f"/budget/item/{jo.line('Cover')}/renewed", value)
+    assert jo.shared_page(log="all").count("Cover as") == lines
+
+
+def test_a_bill_added_by_one_appears_for_the_other(bills, jo):
+    item = jo.add("Vet", "15")
+    jo.share(item)
+    assert "Vet" in bills.shared_page()
+    budget = bills.budget()
+    assert next(i for i in budget.items if i.name == "Vet").category_id
+    # Deleting it takes it away from both.
+    bills.save(f"/budget/item/{bills.line('Vet')}/delete")
+    assert "Vet" not in [i.name for i in jo.budget().items]
+    bills.save("/undo")
+    assert "Vet" in [i.name for i in jo.budget().items]
+
+
+def test_sharing_moves_everything_and_can_be_undone(sam):
+    item = sam.add("Cover", "120", True, "2027-01-14", year=2025)
+    sam.save(f"/budget/item/{item}/price/2026", "130")
+    sam.save(f"/budget/item/{item}/renewed", "1")
+    sam.share(item)
+    budget = sam.budget()
+    line = next(i for i in budget.items if i.name == "Cover")
+    assert line.id == item and line.yearly and line.due == date(2028, 1, 14)
+    assert (budget.price(line, 2025), budget.price(line, 2026)) == (12000, 13000)
+    assert budget.to_renew()["Done"]
+    sam.save("/undo")
+    with sam.db() as s:
+        assert s.get(BudgetItem, item).name == "Cover" and not s.get(BudgetItem, item).shared_id
+    assert not sam.house()[1].bills
+    # And back again without undo.
+    sam.share(item)
+    sam.save(f"/budget/item/{item}/share", "0")
+    with sam.db() as s:
+        row = s.get(BudgetItem, item)
+        assert (row.name, row.yearly, row.due, row.shared_id) == (
+            "Cover", True, date(2028, 1, 14), None)  # fmt: skip
+        assert s.query(ItemPrice).filter_by(item_id=item).count() == 2
+        assert s.query(Renewal).filter_by(item_id=item).count() == 1
+
+
+def test_a_bill_no_longer_shared_goes_to_whoever_pays_it(bills, jo):
+    bills.save(f"/budget/item/{bills.line('TV')}/share", "0")
+    assert "TV" not in [i.name for i in bills.budget().items]
+    own = {i.name: i.shared_id for i in jo.budget().items}
+    assert own["TV"] is None
+    jo.save(f"/budget/item/{jo.line('Energy')}/share", "0")
+    assert "Energy" not in [i.name for i in jo.budget().items]
+    bills.get("/budget")
+    with bills.db() as s:
+        energy = s.scalar(select(BudgetItem).where(BudgetItem.name == "Energy"))
+        assert energy.shared_id is None and s.get(ItemPrice, (energy.id, 2026)).pence == 7000
+
+
+def test_deleting_a_category_keeps_the_bills(bills):
+    with bills.db() as s:
+        category = s.scalar(select(Category.id).where(Category.name == "Essential bills"))
+    bills.save(f"/budget/category/{category}/delete")
+    assert {"Energy", "Council tax", "Cover"} <= {i.name for i in bills.budget().items}
+
+
+def test_undoing_something_private_leaves_later_shared_changes(bills, jo):
+    item = bills.add("Gym", "30")
+    bills.save(f"/budget/item/{item}/delete")
+    jo.save(f"/budget/item/{jo.line('Energy')}/price/2026", "99")
+    bills.save("/undo")
+    budget = bills.budget()
+    names = {i.name: i for i in budget.items}
+    assert "Gym" in names and budget.price(names["Energy"], 2026) == 9900
+
+
+def test_undoing_a_shared_change_after_theirs_is_refused(bills, jo):
+    bills.save(f"/budget/item/{bills.line('Cover')}/delete")
+    jo.save(f"/budget/item/{jo.line('Energy')}/price/2026", "99")
+    bills.save("/undo", ok=False)
+    assert jo.budget().price(next(i for i in jo.budget().items if i.name == "Energy"), 2026) == 9900
+
+
+# ── Who can open what ────────────────────────────────────────────────────
+
+
+def test_each_has_the_whole_app_and_sees_only_the_shared_bills(bills, jo):
+    bills.add("Secret present", "40")
+    bills.account("Hidden account")
+    pages = "check-in budget budget/pots budget/renewals budget/shared investments savings cards"
+    for path in ("", *pages.split(), "strategy", "setup", "settings"):
+        page = jo.get("/" + path)
+        assert page.status_code == 200, path
+        assert "Secret present" not in page.text and "Hidden account" not in page.text
+        assert "2,000" not in page.text  # Sam's salary
+
+
+def test_the_shared_file_is_encrypted_with_its_own_key(bills):
+    with bills.db() as s:
+        home = household.load(bills.person, s)
+    raw = home.path.read_bytes()
+    assert not raw.startswith(b"SQLite") and b"Energy" not in raw
+    assert not household._reads(home.path, bills.person.unlock(PASSWORD))
+    assert home.path.stat().st_mode & 0o077 == 0 or __import__("os").name == "nt"
+
+
+def test_an_invite_holds_the_key_only_in_locked_form(bills, app):
+    code = code_in(bills.post("/setup/household/invite"))
+    [(_, gift)] = app.invites._codes.values()
+    with bills.db() as s:
+        key = household.load(bills.person, s).key
+    assert key.hex() not in str(gift) and code not in str(gift)
+
+
+def test_stopping_locks_them_out_for_good(bills, jo, app):
+    with jo.db() as s:
+        note = s.get(Setting, "household").value
+    jo.add("Vet", "15")
+    assert "Has a login" in bills.get("/setup").text
+    bills.save("/setup/household/invite", ok=False)
+    bills.save("/setup/household/stop")
+    old = household.from_note(jo.person.folder.parent.parent, note)
+    assert not old.opens()  # even with the key they kept
+    page = jo.get("/budget?open=2").text
+    assert "no longer shared with you" in page and "Energy" not in page and "Vet" in page
+    assert jo.home() is None
+    assert "Energy" in bills.shared_page()
+    # They can come back with a new code, from their own Setup.
+    code = code_in(bills.post("/setup/household/invite"))
+    jo.save("/setup/household/join", code="WRONG", ok=False)
+    jo.save("/setup/household/join", code=code.lower())
+    assert "Energy" in jo.shared_page()
+    jo.save("/setup/household/join", code=code, ok=False)
+
+
+def test_a_new_code_replaces_the_one_before(sam, app):
+    first = code_in(sam.post("/setup/household/invite"))
+    second = code_in(sam.post("/setup/household/invite"))
+    assert not app.invites.gift(first.replace("-", ""))
+    assert app.invites.gift(second.replace("-", ""))
+
+
+def test_removing_the_household_gives_the_bills_back(bills):
+    folder = household.load(bills.person, bills.db()).path.parent
+    bills.save("/setup/household/remove")
+    assert not folder.exists() and bills.home() is None
+    with bills.db() as s:
+        lines = s.scalars(select(BudgetItem).where(BudgetItem.category_id.is_not(None))).all()
+        assert {i.name for i in lines} == {"Energy", "Council tax", "Cover", "TV"}
+        assert not any(i.shared_id for i in lines)
+    assert "Share bills with someone" in bills.get("/budget/shared").text
+
+
+def test_deleting_logins(bills, jo):
+    folder = household.load(bills.person, bills.db()).path.parent
+    jo.post("/settings/delete", {"current": PASSWORD})
+    assert "Has a login" not in bills.get("/setup").text and "Energy" in bills.shared_page()
+    bills.post("/settings/delete", {"current": PASSWORD})
+    assert not folder.exists()
+
+
+def test_a_later_version_of_the_shared_file_is_refused(bills):
+    with bills.db() as s:
+        home = household.load(bills.person, s)
+    with home.engine.begin() as c:
+        c.exec_driver_sql("PRAGMA user_version = 99")
+    bills.post("/sign-out")
+    assert "newer version" in bills.sign_in().text
+
+
+# ── Backups ──────────────────────────────────────────────────────────────
+
+
+def _latest(app, someone):
+    return backups.listing(app.config["BACKUP_DIR"], someone.person)[0]
+
+
+def test_restoring_leaves_the_shared_bills_unless_asked(bills, jo, app):
+    bills.post("/settings/backup")
+    old = _latest(app, bills).id
+    energy = bills.line("Energy")
+    jo.save(f"/budget/item/{energy and jo.line('Energy')}/price/2026", "99")
+    bills.add("Gym", "30")
+    price = lambda who: next(  # noqa: E731
+        b.price(i, 2026) for b in [who.budget()] for i in b.items if i.name == "Energy"
+    )
+    bills.post("/settings/restore", {"backup": old})
+    assert price(bills) == 9900 and "Gym" not in [i.name for i in bills.budget().items]
+    bills.post("/settings/restore", {"backup": old, "shared": "1"})
+    assert price(bills) == price(jo) == 7000
+    # Jo's own backup can't put the shared bills back.
+    jo.post("/settings/backup")
+    bills.save(f"/budget/item/{bills.line('Energy')}/price/2026", "50")
+    jo.post("/settings/restore", {"backup": _latest(app, jo).id, "shared": "1"})
+    assert price(jo) == price(bills) == 5000
+
+
+def test_a_backup_from_before_the_key_changed(bills, jo, app):
+    bills.post("/settings/backup")
+    old = _latest(app, bills).id
+    bills.save("/setup/household/stop")
+    bills.save(f"/budget/item/{bills.line('Energy')}/price/2026", "50")
+    bills.post("/settings/restore", {"backup": old})
+    assert "£50" in bills.shared_page()
+    bills.post("/settings/restore", {"backup": old, "shared": "1"})
+    assert "£70" in bills.shared_page()
+    assert "Energy" not in jo.get("/budget?open=2").text  # still locked out
+
+
+def test_moving_to_a_new_machine(bills, jo, app, make_app, tmp_path):
+    copies = {}
+    for who in (bills, jo):
+        who.post("/settings/backup")
+        copies[who.who] = _latest(app, who).path.read_bytes()
+    new = make_app(DATA_DIR=tmp_path / "new", BACKUP_DIR=tmp_path / "new-backups")
+    form = lambda who, **more: {  # noqa: E731
+        "how": "restore", "password": PASSWORD, "file": (io.BytesIO(copies[who]), "b.zip"), **more
+    }  # fmt: skip
+    first = Someone(new)
+    first.post("/new-login", form("Sam"))
+    assert "Energy" in first.get("/budget/shared").text
+    assert "Has a login" not in first.get("/setup").text
+    code = code_in(first.post("/setup/household/invite"))
+    second = Someone(new)
+    second.who = "Jo"
+    second.post("/new-login", form("Jo", invite=code))
+    assert "Energy" in second.get("/budget/shared").text
+    assert "Has a login" in first.get("/setup").text
+    second.save(f"/budget/item/{second.line('Energy')}/price/2026", "71")
+    assert "£71" in first.shared_page()
+
+
+def test_removing_then_restoring_brings_the_household_back(bills, app):
+    bills.post("/settings/backup")
+    old = _latest(app, bills).id
+    bills.save("/setup/household/remove")
+    bills.post("/settings/restore", {"backup": old})
+    assert "Energy" in bills.shared_page()
+
+
+def test_a_shared_file_that_is_damaged(bills, app):
+    bills.post("/settings/backup")
+    old = _latest(app, bills).id
+    with bills.db() as s:
+        path = household.load(bills.person, s).path
+    path.write_bytes(b"x" * 4096)
+    assert "can't be opened" in bills.shared_page() and bills.get("/budget").status_code == 200
+    assert "can't be opened" in bills.get("/setup").text
+    bills.post("/settings/restore", {"backup": old, "shared": "1"})
+    assert "Energy" in bills.shared_page()
+
+
+def test_signing_out_backs_up_what_the_other_changed(bills, jo, app):
+    bills.post("/sign-out")
+    count = lambda: len(backups.listing(app.config["BACKUP_DIR"], bills.person))  # noqa: E731
+    before = count()
+    jo.save(f"/budget/item/{jo.line('Energy')}/price/2026", "99")
+    bills.sign_in()
+    bills.post("/sign-out")
+    assert count() == before + 1
+    bills.sign_in()
+    bills.post("/sign-out")
+    assert count() == before + 1  # nothing changed this time
+
+
+def test_names_are_checked(pages):
+    pages.save("/setup/household", name="<b>", ok=False)
+    pages.save("/setup/household", name="sam", ok=False)
+    invited(pages, "Al")
+    pages.save("/setup/household/name", "Alma")
+    assert "Alma" in pages.get("/setup").text
+
+
+def test_bad_values_are_refused(bills):
+    bill = bills.bill("Energy")
+    for field, value in (("paid_by", "3"), ("paid_by", ""), ("care", "9"), ("share_bp", "101"),
+                         ("notes", "x" * 501)):  # fmt: skip
+        bills.save(f"/budget/shared/{bill}/{field}", value, ok=False)
+    bills.save("/budget/shared/nothing/notes", "x", ok=False)
+    bills.terms("method", "other", ok=False)
+    bills.terms("flat", "-5", ok=False)
+    bills.save(f"/budget/shared/{bill}/share_bp", "0")
+    bills.save(f"/budget/shared/{bill}/share_bp", "")
+    flat = bills.db().scalar(select(BudgetItem.id).where(BudgetItem.shared_id == "flat"))
+    bills.save(f"/budget/item/{flat}/price/2026", "5", ok=False)
+    bills.save(f"/budget/item/{flat}/delete", ok=False)

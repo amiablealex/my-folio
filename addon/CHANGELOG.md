@@ -1,3 +1,7 @@
+## 0.11.0
+
+- Share bills with someone else who has their own login.
+
 ## 0.10.0
 
 - Renewals is a checklist you can tick and untick.

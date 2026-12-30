@@ -30,16 +30,16 @@ def clock():
 @pytest.fixture
 def make_app(tmp_path, clock):
     def make(**extra):
-        return create_app(
-            TESTING=True,
-            DATA_DIR=tmp_path / "data",
-            BACKUP_DIR=tmp_path / "backups",
-            SCRYPT_N=2**12,
-            HOUSEKEEPING=False,
-            WTF_CSRF_ENABLED=False,
-            CLOCK=clock,
-            **extra,
-        )
+        settings = {
+            "TESTING": True,
+            "DATA_DIR": tmp_path / "data",
+            "BACKUP_DIR": tmp_path / "backups",
+            "SCRYPT_N": 2**12,
+            "HOUSEKEEPING": False,
+            "WTF_CSRF_ENABLED": False,
+            "CLOCK": clock,
+        }
+        return create_app(**settings | extra)
 
     return make
 
@@ -77,6 +77,12 @@ class Browser:
         return self.c.get("/").status_code == 200
 
 
+def invited(browser, name="Jo"):
+    """The page with a code for someone to make their own login."""
+    browser.post("/setup/household", {"name": name})
+    return browser.post("/setup/household/invite")
+
+
 def code_in(page):
     found = re.search(r'class="code"[^>]*>([0-9A-Z-]+)<', page.text)
     return found and found[1]
@@ -99,10 +105,18 @@ class Pages(Browser):
         super().__init__(app)
         self.looking = []
 
-    def save(self, url, value="", ok=True, **more):
-        if url == "/undo":  # Windows won't replace a file that a test still has open
+    def let_go(self, url):
+        """Windows won't replace or delete a file that a test still has open."""
+        if url.endswith(("/undo", "/stop", "/remove", "/restore", "/delete")):
             for s in self.looking:
                 s.close()
+
+    def post(self, url, data=None, **kw):
+        self.let_go(url)
+        return super().post(url, data, **kw)
+
+    def save(self, url, value="", ok=True, **more):
+        self.let_go(url)
         r = self.c.post(url, data={"value": value, **more}, headers={"X-Requested-With": "fetch"})
         assert (r.status_code in (302, 303)) is ok, (r.status_code, r.text)
         return r

@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import db as database
-from . import defaults
+from . import defaults, household
 from .budget.sums import Budget, next_after, on_day
 from .investments.fees import PERCENT
 from .models import (
@@ -152,6 +152,8 @@ BUDGET = {
 }  # fmt: skip
 # Pot, and what was taken from it in each calendar month besides the dated bills.
 POTS = {"Bills": {12: 180}, "Yearly costs": {7: 450, 9: 130, 12: 300}}
+
+SHARED = ("Gas and electricity", "Council tax", "Broadband", "Home insurance")
 
 TARGETS = {"Operational": 4000, "1. Security": 18000, "3. Goals": 30000, "5. Freedom": 400000}
 
@@ -328,6 +330,23 @@ def fill(session, today=None):
     session.commit()
 
 
+def _share(session, person):
+    """Four bills split with someone, who pays a flat amount towards them."""
+    home = household.create(person, session, "Robin")
+    with home.session() as s:
+        house = household.House(s, home, person.id)
+        for name in SHARED:
+            house.share(session, session.scalar(select(BudgetItem).where(BudgetItem.name == name)))
+        house.reload()
+        year = year_start(this_month())
+        house.set_terms(year, flat=75_00)
+        broadband = next(b for b in house.bills.values() if b.name == "Broadband")
+        broadband.care, broadband.provider = 2, "Fernlink"
+        s.commit()
+        house.reload()
+        house.line_up(session)
+
+
 def ensure(people):
     """Make the demo person if needed. Returns them and their key."""
     with _making:
@@ -345,4 +364,5 @@ def _ensure(people):
     with Session(engine) as s:
         defaults.ensure(s)
         fill(s)
+        _share(s, person)
     return person, key

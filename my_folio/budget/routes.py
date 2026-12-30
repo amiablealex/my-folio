@@ -1,18 +1,31 @@
 import re
 
-from flask import Blueprint, render_template, request
+from flask import Blueprint, g, render_template, request
 from sqlalchemy import select
 
 from .. import money
 from ..book import Book, shows_holdings
 from ..db import db
 from ..defaults import COLOURS
+from ..household import house
 from ..models import Account, BudgetItem, Category, ItemPrice, Pot, PotMove, Renewal
 from ..problem import Problem
-from ..web import back, day, get, last_place, move_up, text, undoable
+from ..web import back, day, get, last_place, move_up, save, text, undoable
 from .sums import KINDS, Budget, next_after, on_day
 
 bp = Blueprint("budget", __name__, url_prefix="/budget")
+
+
+def mine():
+    """My budget, with my part of any shared bills."""
+    shared = house()
+    return Budget(db(), house=shared)
+
+
+def bill_of(item):
+    """The shared bill a line stands for, or None."""
+    shared = house()
+    return shared and shared.bills.get(item.shared_id)
 
 
 def _year(budget):
@@ -36,7 +49,7 @@ def _page(template, budget, year, **more):
 
 @bp.get("")
 def page():
-    budget = Budget(db())
+    budget = mine()
     year = _year(budget)
     return _page(
         "budget.html",
@@ -52,7 +65,7 @@ def page():
 
 @bp.get("/pots")
 def pots():
-    budget, book = Budget(db()), Book(db())
+    budget, book = mine(), Book(db())
     year = _year(budget)
     rows = []
     for pot in budget.pots:
@@ -98,8 +111,8 @@ def _can_hold(book, budget, pot):
 
 @bp.get("/renewals")
 def renewals():
-    budget = Budget(db())
-    undated = [i for i in budget.items if i.category_id and not i.due]
+    budget = mine()
+    undated = [i for i in budget.items if i.category_id and not i.due and i.shared_id != "flat"]
     return _page("renewals.html", budget, _year(budget), groups=budget.to_renew(), undated=undated)
 
 
@@ -181,39 +194,58 @@ def add_pay(kind):
 def edit_item(item_id, field):
     item = get(BudgetItem, item_id)
     value = request.form.get("value", "")
+    bill = _changeable(item, kind=field == "kind")
     if field == "name":
-        item.name = text(60)
+        _set(item, bill, "name", text(60))
     elif field == "often":
-        item.yearly = value == "year"
-        if item.yearly and item.due:
-            item.due = next_after(item.due, money.today())
+        line = bill or item
+        _set(item, bill, "yearly", value == "year")
+        if line.yearly and line.due:
+            _set(item, bill, "due", next_after(line.due, money.today()))
     elif item.category_id is None:
         raise Problem("Pay has no renewal date.")
     elif field == "due":
-        item.due = day(value) if value else None
-        if item.yearly and item.due:
-            item.due = next_after(item.due, money.today())
+        due = day(value) if value else None
+        if due and (bill or item).yearly:
+            due = next_after(due, money.today())
+        _set(item, bill, "due", due)
     elif value in KINDS:
         item.kind = value
-    db().commit()
+    save()
     return back()
+
+
+def _changeable(item, kind=False):
+    """The bill behind a shared line, if there is one."""
+    bill = bill_of(item)
+    if item.shared_id and not bill and not kind:
+        raise Problem("Change this on the Shared page.")
+    return bill
+
+
+def _set(item, bill, field, value):
+    if bill:
+        house().edit(bill, field, value)
+    else:
+        setattr(item, field, value)
 
 
 @bp.post("/item/<int:item_id>/price/<int:year>")
 def price(item_id, year):
     """This year's price. Emptying the box goes back to the year before's."""
-    item, budget = get(BudgetItem, item_id), Budget(db())
-    _writable(budget, year)
-    typed = request.form.get("value", "").strip()
-    now = db().get(ItemPrice, (item.id, year))
-    if typed:
-        pence = money.parse(typed)
-        if pence < 0:
-            raise Problem("Enter an amount above zero.")
+    item = get(BudgetItem, item_id)
+    writable(year)
+    bill, typed = _changeable(item), request.form.get("value", "").strip()
+    pence = money.parse(typed) if typed else None
+    if pence is not None and pence < 0:
+        raise Problem("Enter an amount above zero.")
+    if bill:
+        house().set_price(bill, year, pence)
+    elif typed:
         db().merge(ItemPrice(item_id=item.id, year=year, pence=pence))
-    elif now:
+    elif now := db().get(ItemPrice, (item.id, year)):
         db().delete(now)
-    db().commit()
+    save()
     return back()
 
 
@@ -221,38 +253,69 @@ def price(item_id, year):
 def renewed(item_id):
     """Tick a renewal off, which moves a yearly bill on to its next date, or untick
     the last one and put its date back. The price is left alone either way."""
-    item, budget = get(BudgetItem, item_id), Budget(db())
-    tick = budget.ticks.get(item.id)
+    item, budget = get(BudgetItem, item_id), mine()
+    bill, tick = _changeable(item), budget.ticks.get(item.id)
+    row = bill or item
     if request.form.get("value") == "1":
-        if item.due and not budget.awaiting(item):
-            db().merge(Renewal(item_id=item.id, due=item.due, ticked=budget.today))
-            if item.yearly:
-                item.due = on_day(item.due, item.due.year + 1)
+        line = next(i for i in budget.items if i.id == item.id)
+        if row.due and not budget.awaiting(line):
+            if bill:
+                house().tick(bill, row.due, budget.today)
+            else:
+                db().merge(Renewal(item_id=item.id, due=row.due, ticked=budget.today))
+            if row.yearly:
+                row.due = on_day(row.due, row.due.year + 1)
     elif tick:
-        item.due = tick.due
-        db().delete(tick)
-    db().commit()
+        row.due = tick.due
+        if bill:
+            house().untick(bill)
+        else:
+            db().delete(tick)
+    save()
     return back()
 
 
-def _writable(budget, year):
-    if not 2000 <= year <= budget.now + 1:
+def writable(year):
+    if not 2000 <= year <= money.year_start(money.this_month()) + 1:
         raise Problem("That year can't be changed.")
 
 
 @bp.post("/item/<int:item_id>/delete")
 def delete_item(item_id):
     item = get(BudgetItem, item_id)
-    with undoable(f"{item.name} deleted"):
+    bill = _changeable(item)
+    with undoable(f"{(bill or item).name} deleted"):
+        if bill:
+            house().note("deleted", bill)
+            g.shared.delete(bill)
         db().delete(item)
+    return back()
+
+
+@bp.post("/item/<int:item_id>/share")
+def share(item_id):
+    """The two-person button: share a line, or make it private again."""
+    item, shared = get(BudgetItem, item_id), house()
+    if not shared or item.category_id is None:
+        raise Problem("Add the person you share bills with in Setup first.")
+    bill, other = _changeable(item), shared.name(shared.other)
+    if request.form.get("value") == "1" and not bill:
+        with undoable(f"{item.name} is shared with {other}"):
+            shared.share(db(), item)
+    elif request.form.get("value") != "1" and bill:
+        whose = "yours again" if shared.goes_to(bill) == shared.me else f"now only {other}'s"
+        with undoable(f"{bill.name} is {whose}"):
+            shared.unshare(bill)
+            shared.line_up(db())
     return back()
 
 
 @bp.post("/renewal")
 def add_renewal():
     """Give an item a date, to be corrected in its box."""
-    get(BudgetItem, request.form.get("value")).due = money.today()
-    db().commit()
+    item = get(BudgetItem, request.form.get("value"))
+    _set(item, _changeable(item), "due", money.today())
+    save()
     return back()
 
 
@@ -293,7 +356,7 @@ def moved(pot_id):
     """Last year's left over money was taken out. The balance shows it from the
     next check-in, so it stops counting as left over then too."""
     pot, book = get(Pot, pot_id), Book(db())
-    holds = Budget(db()).contents(pot, money.year_start(book.latest or book.now), book)
+    holds = mine().contents(pot, money.year_start(book.latest or book.now), book)
     if not holds or not holds["carried"] or holds["moved"]:
         raise Problem("There's nothing left over to move.")
     month = money.add_months(book.latest, 1)

@@ -16,26 +16,51 @@ SOON = 60  # days
 
 
 class Budget:
-    def __init__(self, session, today=None):
+    def __init__(self, session, today=None, house=None):
         self.today = today or date.today()
         self.now = money.year_start(money.this_month(self.today))
         order = lambda m: select(m).order_by(m.position, m.id)  # noqa: E731
-        self.items = session.scalars(order(BudgetItem)).all()
+        self.house = house
+        lines = [self._line(i) for i in session.scalars(order(BudgetItem))]
+        self.items = [i for i in lines if i]
         self.categories = session.scalars(order(Category)).all()
         self.pots = session.scalars(order(Pot)).all()
         self.prices = {i.id: {} for i in self.items}
         for p in session.scalars(select(ItemPrice).order_by(ItemPrice.year)):
             self.prices[p.item_id][p.year] = p.pence
+        for i in self.items:
+            if i.shared_id:
+                bill = i.bill
+                self.prices[i.id] = house.prices[bill.id] if bill else house.flat_prices()
         self.moves = {}
         for m in session.scalars(select(PotMove).order_by(PotMove.month)):
             self.moves.setdefault(m.pot_id, []).append(m)
         self.ticks = {}  # the last renewal ticked off for each item
         for r in session.scalars(select(Renewal).order_by(Renewal.due)):
             self.ticks[r.item_id] = r
+        for i in self.items:
+            if i.bill and i.bill.id in house.ticks:
+                self.ticks[i.id] = house.ticks[i.bill.id]
         # Money in comes first, then what is taken off it.
         self.pay = sorted(
             (i for i in self.items if i.category_id is None), key=lambda i: i.kind == "out"
         )
+
+    def _line(self, item):
+        """A shared line filled in from its bill, as a copy that is never saved."""
+        if not item.shared_id:
+            return item
+        house, copy = self.house, {"id": item.id, "category_id": item.category_id,
+                                   "kind": item.kind, "shared_id": item.shared_id}  # fmt: skip
+        if house and item.shared_id == "flat":
+            who = house.members[house.other].name
+            return BudgetItem(**copy, name=f"{'From' if house.me == 1 else 'To'} {who}")
+        bill = house and house.bills.get(item.shared_id)
+        if not bill:
+            return None
+        line = BudgetItem(**copy, name=bill.name, yearly=bill.yearly, due=bill.due)
+        line.bill = bill
+        return line
 
     @property
     def years(self):
@@ -45,6 +70,15 @@ class Budget:
 
     def of(self, category):
         return [i for i in self.items if i.category_id == category.id]
+
+    def shows(self, item, year):
+        """Leaves out shared bills that cost me nothing: the other person's."""
+        if item.bill:
+            return self.house.in_budget(item.bill, year)
+        return not item.shared_id or bool(self.price(item, year))
+
+    def lines(self, category, year):
+        return [i for i in self.of(category) if self.shows(i, year)]
 
     def in_pot(self, pot):
         mine = {c.id for c in self.categories if c.pot_id == pot.id}
@@ -61,8 +95,13 @@ class Budget:
         tick = self.ticks.get(item.id)
         return year in self.prices[item.id] or bool(tick and price_year(item, tick.due) == year)
 
+    def cost(self, item, year):
+        """What of its price comes out of this budget: all of it, unless it's shared."""
+        price = self.price(item, year) or 0
+        return self.house.leaves(price, item.bill, year) if item.bill else price
+
     def yearly(self, item, year):
-        return (self.price(item, year) or 0) * (1 if item.yearly else 12)
+        return self.cost(item, year) * (1 if item.yearly else 12)
 
     def total(self, items, year):
         return sum(self.yearly(i, year) for i in items)
@@ -91,6 +130,8 @@ class Budget:
         down from it to what's left. Positions are percentages of the widest."""
         level, bars = 0, []
         for item in self.pay:
+            if not self.shows(item, year):
+                continue
             value = self.yearly(item, year)
             after = level + (value if item.kind == "in" else -value)
             bars.append((item, min(level, after), value))
@@ -144,7 +185,7 @@ class Budget:
             following = next(
                 (y, d) for y in (year, year + 1) if (d := self.due(item, y)) and d > day
             )
-            price = self.price(item, following[0]) or 0
+            price = self.cost(item, following[0])
             wait = (following[1] - day).days
             total += price * max(0, 365 - wait) / 365
         return round(total)
@@ -170,7 +211,8 @@ class Budget:
             known, last = self.known(item, year), self.price(item, year - 1)
             price = self.price(item, year)
             groups[group].append({
-                "item": item, "days": days, "ticked": done and done.ticked, "waiting": waiting,
+                "item": item, "group": group, "days": days, "ticked": done and done.ticked,
+                "who": getattr(done, "who", None), "waiting": waiting,
                 "year": year, "price": price, "last": last, "known": known,
                 "change": price - last if known and None not in (price, last) else None,
             })  # fmt: skip
@@ -195,9 +237,9 @@ class Budget:
         begins, ends = money.year_begins(year), money.year_begins(year + 1)
         across = lambda d: percent((d - begins).days, (ends - begins).days)  # noqa: E731
         bills = [
-            (d, i, self.price(i, year) or 0)
+            (d, i, self.cost(i, year))
             for d, i in self.renewals(year)
-            if i.yearly and i in items and self.price(i, year)
+            if i.yearly and i in items and self.cost(i, year)
         ]
         if not bills:
             return None

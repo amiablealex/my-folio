@@ -52,8 +52,8 @@ def server(folder, note):
     assert b'id="code"' in page  # noqa: S101
     page = me.post("/recovery-code", page, saved="1")
     note("Made a login")
-    for path in ("/", "/check-in", "/budget", "/investments", "/savings", "/cards", "/strategy",
-                 "/setup", "/settings"):  # fmt: skip
+    for path in ("/", "/check-in", "/budget", "/budget/shared", "/investments", "/savings",
+                 "/cards", "/strategy", "/setup", "/settings"):  # fmt: skip
         assert NAME.encode() in me.get(path), path  # noqa: S101
     page = me.post("/settings/backup", me.get("/settings"))
     assert b"Backup made" in page  # noqa: S101

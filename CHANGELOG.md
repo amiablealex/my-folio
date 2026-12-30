@@ -1,5 +1,18 @@
 # Changes
 
+## 0.11.0
+
+- Shared bills. Add one other person in Setup, then press the two-person button
+  beside a bill in Monthly. Both of you see the same bill, with who pays it, when
+  it renews and who is looking after it.
+- Two ways to split: a flat amount they pay you each month, or a share of each
+  bill. Monthly and Bank pots count only what comes out of your own money.
+- The other person makes their own login with a one-time code. They get the whole
+  app for their own finances, and nothing but the shared bills is seen by both.
+- A list of who changed what on the shared bills.
+- "Invite someone" has moved from Settings to Household, in Setup.
+- Backups include the shared bills.
+
 ## 0.10.0
 
 - Renewals is now one checklist: Overdue, Soon, Later and Done. Tick a bill when

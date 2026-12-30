@@ -9,7 +9,7 @@ has no accounts, tracking or syncing.
   else on the server can open it, including whoever runs the Pi.
 - Flask, SQLite (SQLCipher), plain CSS and a little JavaScript. No build step.
 
-**Status: 0.10.** Everything works, in all three places.
+**Status: 0.11.** Everything works, in all three places.
 
 - [Installing and updating on a Pi](DEPLOY.md)
 - [Installing on Windows, and making a release](docs/windows.md)
@@ -44,6 +44,7 @@ ruff check . && pytest
 | `my_folio/backups.py` | Making, checking, thinning and reading backups |
 | `my_folio/money.py` | Every calculation, as plain tested functions |
 | `my_folio/book.py` | One person's balances, carried forward and added up |
+| `my_folio/household.py` | Shared bills: their own encrypted file, the split and the activity list |
 | `my_folio/budget/sums.py` | The budget, bank pots and renewals, worked out for a year |
 | `my_folio/investments/sums.py` | The ISA mix, rebalancing and the ISA allowance |
 | `my_folio/investments/fees.py` | Platform and fund charges, and the ready-made charging plans |
@@ -54,6 +55,6 @@ ruff check . && pytest
 | `my_folio/web.py` | Undo, and helpers for pages that save as you type |
 | `my_folio/auth`, `main`, `checkin`, `budget`, `investments`, `savings`, `strategy`, `setup`, `settings` | Pages |
 
-After changing `models.py`: `PYTHONPATH=. python scripts/new_migration.py 0008 "what changed"`
+After changing `models.py`: `PYTHONPATH=. python scripts/new_migration.py 0010 "what changed"`
 
 MIT licence. The Instrument Sans font is under the SIL Open Font License.

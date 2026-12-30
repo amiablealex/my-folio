@@ -1,6 +1,7 @@
 """Backups: a zip holding one person's vault.json and folio.db, both as they
-are on disk. The database inside stays encrypted, so a copy can be kept
-anywhere, and it opens with the password in use when it was made.
+are on disk, and the shared bills if they are in a household. The databases
+inside stay encrypted, so a copy can be kept anywhere, and it opens with the
+password in use when it was made.
 """
 
 import hashlib
@@ -12,6 +13,7 @@ import zipfile
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from . import db as database
 from .vault import VaultError, parse_vault, write_private
@@ -44,7 +46,9 @@ def listing(root, person):
     here = folder(root, person)
     if not here.is_dir():
         return []
-    names = sorted((p.name for p in here.iterdir() if NAME.match(p.name)), reverse=True)
+    names = [p.name for p in here.iterdir() if NAME.match(p.name)]
+    # The second one made in the same second has -2 after the time.
+    names.sort(key=lambda n: n.replace("_", "-1_", 1) if n[15] == "_" else n, reverse=True)
     return [Backup(here / n) for n in names]
 
 
@@ -52,20 +56,22 @@ def find(root, person, backup_id):
     return next((b for b in listing(root, person) if b.id == backup_id), None)
 
 
-def _fingerprint(person):
+def _fingerprint(person, home):
     h = hashlib.sha256(person.vault_path.read_bytes())
     h.update(person.db_path.read_bytes())
+    if home and home.path.exists():
+        h.update(home.path.read_bytes())
     return h.hexdigest().encode()
 
 
-def changed(root, person):
+def changed(root, person, home=None):
     """True if anything was saved since the newest backup."""
     newest = next(iter(listing(root, person)), None)
     if newest is None:
         return True
     try:
         with zipfile.ZipFile(newest.path) as z:
-            return z.comment != _fingerprint(person)
+            return z.comment != _fingerprint(person, home)
     except (OSError, zipfile.BadZipFile):
         return True
 
@@ -83,22 +89,30 @@ def last_copied(person):
         return None
 
 
-def make(root, person, key, reason):
+def _copy(path, key, to):
+    with closing(database.connect(path, key)) as src:
+        with closing(database.connect(to, key)) as dst:
+            src.backup(dst)
+    if not database.opens(to, key):
+        raise OSError("The backup could not be read back.")
+
+
+def make(root, person, key, reason, home=None):
     """Copy, check the copy really opens, then keep it."""
     here = folder(root, person)
     here.mkdir(parents=True, exist_ok=True, mode=0o700)
-    fingerprint = _fingerprint(person)
+    fingerprint = _fingerprint(person, home)
     with tempfile.TemporaryDirectory(dir=here) as tmp:
-        copy = Path(tmp) / "folio.db"
-        with closing(database.connect(person.db_path, key)) as src:
-            with closing(database.connect(copy, key)) as dst:
-                src.backup(dst)
-        if not database.opens(copy, key):
-            raise OSError("The backup could not be read back.")
+        copy, shared = Path(tmp) / "folio.db", Path(tmp) / "shared.db"
+        _copy(person.db_path, key, copy)
+        if home and home.opens():  # if not, my own figures still get their backup
+            _copy(home.path, home.key, shared)
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:
             z.write(person.vault_path, "vault.json")
             z.write(copy, "folio.db")
+            if shared.exists():
+                z.write(shared, "shared.db")
             z.comment = fingerprint
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     path = here / f"{stamp}_{reason}.zip"
@@ -120,18 +134,27 @@ def _tidy(root, person):
         months.add(month)
 
 
+class Contents(NamedTuple):
+    info: dict
+    db: bytes
+    shared: bytes | None  # the shared bills
+
+
 def read(source, limit=32 * 1024 * 1024):
-    """Return (vault info, database bytes) from a backup file."""
+    """What is in a backup file."""
     try:
         with zipfile.ZipFile(source) as z:
             parts = []
-            for name in ("vault.json", "folio.db"):
+            for name in ("vault.json", "folio.db", "shared.db"):
+                if name == "shared.db" and name not in z.namelist():
+                    parts.append(None)
+                    continue
                 if z.getinfo(name).file_size > limit:
                     raise VaultError("That file is too large to be a backup.")
                 parts.append(z.read(name))
     except (OSError, KeyError, RuntimeError, NotImplementedError, zipfile.BadZipFile) as exc:
         raise VaultError("That isn't a my-folio backup.") from exc
-    return parse_vault(parts[0]), parts[1]
+    return Contents(parse_vault(parts[0]), *parts[1:])
 
 
 def check(db_bytes, key):

@@ -44,6 +44,8 @@ def _in_order(model):
 
 @bp.get("")
 def page():
+    from .household_routes import card  # which needs this blueprint first
+
     book = Book(db())
     closed = [a for a in book.accounts if a.holdings and all(h.sold_month for h in a.holdings)]
     return render_template(
@@ -61,6 +63,7 @@ def page():
         categories=_in_order(InvestmentCategory),
         regions=_in_order(Region),
         used=_used(),
+        home=card(),
     )
 
 

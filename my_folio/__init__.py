@@ -9,7 +9,7 @@ from sqlalchemy import select
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.routing import BaseConverter
 
-from . import money
+from . import household, money
 from .config import Config
 from .db import db as current  # not as db: that name is the module's
 from .home_assistant import Ingress
@@ -79,6 +79,7 @@ def create_app(**overrides):
         atexit.register(app.sign_ins.close_all)
 
     from .auth.routes import bp as auth_bp
+    from .budget import shared_routes  # noqa: F401  adds the Shared page to the blueprint
     from .budget.routes import bp as budget_bp
     from .checkin.routes import bp as checkin_bp
     from .cli import register_cli
@@ -90,6 +91,7 @@ def create_app(**overrides):
     from .savings.routes import bp as savings_bp
     from .savings.routes import cards_bp
     from .settings.routes import bp as settings_bp
+    from .setup import household_routes  # noqa: F401  adds the Household card
     from .setup.routes import bp as setup_bp
     from .strategy.routes import bp as strategy_bp
 
@@ -163,6 +165,9 @@ def _guard(app):
             g.locked = sign_in.vault.lock
             if sign_in.vault.key is not None:  # it may have closed while we waited
                 g.sign_in, g.vault, g.person = sign_in, sign_in.vault, sign_in.vault.person
+                if g.vault.home:  # nobody changes the shared bills while I'm using them
+                    household.LOCK.acquire()
+                    g.home_locked = True
         view = app.view_functions.get(request.endpoint)
         if g.sign_in or getattr(view, "public", False):
             if g.sign_in and g.sign_in.recovery_code and not getattr(view, "always", False):
@@ -178,6 +183,9 @@ def _guard(app):
     def finish(_exc):
         if "db" in g:
             g.pop("db").close()
+        household.close()
+        if g.pop("home_locked", False):
+            household.LOCK.release()
         if "locked" in g:
             g.pop("locked").release()
 

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% import "_budget.html" as b with context %}
+{% block title %}Shared bills · my-folio{% endblock %}
+{% block main %}
+<div class="wrap">
+{{ b.head("shared", year, before, after) }}
+<section class="card">{% if broken %}<h2>The shared bills can't be opened</h2><p>Choose <b>+ Shared</b> beside a backup in Settings.</p><div>{{ ui.go(url_for("settings.page"), "Settings") }}</div>
+{% else %}<h2>Share bills with someone</h2><p>Add the person you live with in Setup. Then choose which of your bills to share.</p><div>{{ ui.go(url_for("setup.page", _anchor="household"), "Household") }}</div>{% endif %}</section>
+</div>
+{% endblock %}

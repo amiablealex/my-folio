@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from flask import flash, g, redirect, request, url_for
 from sqlalchemy import func, select
 
-from . import money
+from . import household, money
 from .db import db
 from .problem import Problem
 from .vault import write_private
@@ -82,8 +82,21 @@ def move_up(rows, row):
 # ── Undo ─────────────────────────────────────────────────────────────────
 
 
+def _files():
+    """What a change can touch: my own database, and the shared bills if any."""
+    home = g.vault.home
+    return [g.person.db_path, *([home.path] if home and home.path.exists() else [])]
+
+
 def _print_of(raw):
     return hashlib.sha256(raw).digest()
+
+
+def save():
+    """Keep changes to my own database and to the shared bills."""
+    db().commit()
+    if "shared" in g:
+        g.shared.commit()
 
 
 @contextmanager
@@ -92,19 +105,21 @@ def undoable(message):
 
     The copy is the encrypted file itself, held in memory until the next one.
     """
-    db().commit()
-    before = g.person.db_path.read_bytes()
+    save()
+    before = [(f, f.read_bytes()) for f in _files()]
     yield
-    db().commit()
-    after = _print_of(g.person.db_path.read_bytes())
-    g.vault.undo = (after, before)
+    save()
+    g.vault.undo = [(f, _print_of(f.read_bytes()), raw) for f, raw in before]
     flash(message, "undo")
 
 
 def undo():
-    after, before = g.vault.undo or (None, None)
-    g.vault.undo = None
-    if after is None or after != _print_of(g.person.db_path.read_bytes()):
+    kept, g.vault.undo = g.vault.undo or [], None
+    # The shared bills only have to match if this change touched them.
+    kept = [k for k in kept if k[1] != _print_of(k[2])]
+    if not kept or any(not f.exists() or _print_of(f.read_bytes()) != now for f, now, _ in kept):
         raise Problem("Something else has changed since, so that can't be undone.")
     db().close()
-    write_private(g.person.db_path, before)
+    household.close()
+    for f, _, raw in kept:
+        write_private(f, raw)

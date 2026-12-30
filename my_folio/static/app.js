@@ -227,17 +227,15 @@ document.querySelectorAll("[data-auto]").forEach((f) =>
   f.addEventListener("change", () => f.requestSubmit()));
 
 // The button asks once more in place: no pop-up box.
-document.querySelectorAll("form[data-sure]").forEach((f) => {
-  const b = f.querySelector("button");
+document.addEventListener("submit", (e) => {
+  const form = e.target.closest("form[data-sure]");
+  const b = form && (e.submitter || $("button", form));
+  if (!b || b.classList.contains("sure")) return;
+  e.preventDefault();
   const text = b.textContent;
-  const reset = () => { b.textContent = text; b.classList.remove("sure"); };
-  f.addEventListener("submit", (e) => {
-    if (b.classList.contains("sure")) return;
-    e.preventDefault();
-    b.classList.add("sure");
-    b.textContent = f.dataset.sure + "?";
-    setTimeout(reset, 5000);
-  });
+  b.classList.add("sure");
+  b.textContent = (b.dataset.sure || form.dataset.sure) + "?";
+  setTimeout(() => { b.textContent = text; b.classList.remove("sure"); }, 5000);
 });
 
 // ── Lock when idle ──────────────────────────────────────────────────────

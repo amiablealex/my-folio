@@ -11,16 +11,18 @@ from flask import (
     session,
     url_for,
 )
+from sqlalchemy.orm import Session
 
-from .. import backups, demo
-from ..db import NewerData
+from .. import backups, demo, household
+from ..db import NewerData, make_engine
+from ..models import Setting
+from ..problem import Problem
 from ..vault import (
     MIN_PASSWORD,
     Person,
     VaultError,
     WrongSecret,
     check_password,
-    new_code,
     tidy_code,
 )
 
@@ -138,7 +140,7 @@ def _allowed_in():
     """The first login needs nothing. After that, an invite code is needed."""
     if not current_app.people.any():
         return True
-    return current_app.invites.valid(tidy_code(request.form.get("invite")))
+    return current_app.invites.gift(tidy_code(request.form.get("invite")))
 
 
 @bp.route("/new-login", methods=["GET", "POST"])
@@ -161,9 +163,23 @@ def setup():
             if str(exc):
                 flash(str(exc), "error")
         else:
-            current_app.invites.use(tidy_code(request.form.get("invite")))
-            return begin(person, key)
+            page = begin(person, key)
+            _join()
+            return page
     return render_template("new_login.html", first=first, form=request.form, min=MIN_PASSWORD)
+
+
+def _join():
+    """The invite was to a household, so the new login shares its bills."""
+    code = tidy_code(request.form.get("invite"))
+    gift, vault = current_app.invites.gift(code), current_app.sign_ins.get(session["token"]).vault
+    current_app.invites.use(code)
+    if gift and not vault.home:
+        try:
+            with Session(vault.engine) as s:
+                vault.home = household.join(vault.person, s, gift, code)
+        except Problem as exc:  # they have their login all the same
+            flash(str(exc), "error")
 
 
 def _new_login():
@@ -176,7 +192,7 @@ def _restore_login():
     upload = request.files.get("file")
     if not upload or not upload.filename:
         raise VaultError("Choose a backup file.")
-    info, db_bytes = backups.read(upload.stream)
+    info, db_bytes, shared = backups.read(upload.stream)
     person = Person(None, info)  # only in memory, to test the password
     try:
         key = person.unlock(request.form.get("password", "")[:1000])
@@ -186,7 +202,11 @@ def _restore_login():
         ) from None
     if not backups.check(db_bytes, key):
         raise VaultError("That backup is damaged.")
-    return current_app.people.add_restored(info, db_bytes), key
+    person = current_app.people.add_restored(info, db_bytes)
+    with Session(make_engine(person.db_path, key)) as s:
+        row = s.get(Setting, "household")
+        household.put_back(current_app.config["DATA_DIR"], row and row.value, shared)
+    return person, key
 
 
 @bp.route("/recovery-code", methods=["GET", "POST"])
@@ -232,9 +252,3 @@ def forgotten():
                 person.set_password(key, password, current_app.people.n)
                 return begin(person, key, renew_code=True)  # the old one is used up
     return render_template("forgotten.html", form=request.form, min=MIN_PASSWORD)
-
-
-def make_invite():
-    code = new_code(4)
-    current_app.invites.make(tidy_code(code))
-    return code
