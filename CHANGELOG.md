@@ -8,6 +8,8 @@
   so the pages themselves are lists to read rather than forms.
 - Renewals goes by financial year, with arrows. Whatever is dealt with this year is
   under Done, and is waiting again on next year's page.
+- **Mark as paid** and **Renew** open a small form of their own with only what is
+  needed, and adding a bill works the same way. Tapping a bill's name opens its card.
 - Paying a bill asks for the day it was paid, which can be corrected later. If
   several bills went by before you started recording, they can be marked together.
 - A bill that has gone by is shown in red, with **Mark as paid** and **Not needed**.
@@ -15,6 +17,8 @@
   to its full price.
 - A payment made well before its next date now counts for the year it was made in.
   Those already recorded are moved once, when this version first opens your data.
+- On a phone, Shared is a plain list with a column for each person, and how you split
+  things is behind **How we split**. Tablets and narrow windows get the phone layout.
 - Prices can be planned a year beyond the page you are on.
 - Bank pots names as many bills on the chart as fit. The rest show when pointed at.
 

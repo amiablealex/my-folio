@@ -1,0 +1,14 @@
+{# The one step for a payment, by itself so there is only one thing to do. Nothing
+   changes until it is saved. #}
+{% import "_budget.html" as b with context %}
+{% set i, r, y = card, paying, paying.year %}{% set bill = i.bill %}{% set extra = bill and bill.extra %}{% set once = i.yearly or extra %}
+{% set over = request.args.get("over") %}{% set shut = {"pay": None, "over": None, "bill": i.id if over else None} %}{% set last = budget.price(i, r.costs - 1) %}
+{% call ui.pop("pay", ("Mark " ~ i.name ~ " as paid") if once else "Renew " ~ i.name, shut, "small", over) %}
+<form class="quick" data-form="{{ url_for('budget.pay', item_id=i.id) }}"><input type="hidden" name="year" value="{{ y }}">{% if over %}<input type="hidden" name="over" value="1">{% endif %}
+<p class="all">{% if once %}<b>{{ y|year_name }}</b>{% if r.due %} <span class="soft">· due</span> {{ b.when(r) }}{% endif %}{% else %}<span class="soft">Ends</span> {{ b.when(r) }}{% endif %}</p>
+{% if extra %}<fieldset class="all"><legend>Who paid?</legend><span class="seg">{% for w in (house.me, house.other) %}<label><input type="radio" name="who" id="who-{{ w }}" value="{{ w }}" required{% if bill.care == w %} checked{% endif %}>{{ house.name(w) }}</label>{% endfor %}</span></fieldset>{% endif %}
+<label class="f"><span>{{ "Amount" if i.yearly else "Price a month" if extra else "New price a month" }}</span><span class="pound"><input class="in num amount" id="amount" name="amount" value="{{ budget.price(i, r.costs)|box }}" inputmode="decimal" autocomplete="off" required></span>{% if last or r.costs > y %}<span class="hint">{% if r.costs > y %}From {{ r.costs|year_name }}{{ ", was " if last }}{% elif last %}Was {% endif %}{% if last %}{{ ui.private("£" ~ last|box) }}{% endif %}</span>{% endif %}</label>
+{% if once %}<label class="f"><span>Paid on</span><input type="date" class="in" id="paid-on" name="paid" value="{{ [r.due or budget.today, budget.today]|min }}" min="2000-01-01" max="{{ budget.today }}" required></label>{% endif %}
+{% if y >= budget.now or (i.due and i.due == r.due) %}{% if i.yearly %}<label class="f"><span>Next due</span><input type="date" class="in" name="next" value="{{ next_date(i, y) or '' }}" min="{{ y + 1 }}-04-01" max="2100-12-31"{{ " required" if i.due }}></label>{% elif not extra %}<label class="f"><span>New end date, if it has one</span><input type="date" class="in" name="next" min="2000-01-01" max="2100-12-31"></label>{% endif %}{% endif %}
+<div class="all acts"><button class="btn go">{{ "Save as paid" if once else "Save as renewed" }}</button><a class="btn" data-swap data-shut{% if over %}="1"{% endif %} href="{{ here(**shut) }}">Cancel</a>{% if once %}<button class="btn x" type="button" data-post="{{ url_for('budget.pay', item_id=i.id) }}" data-more="year={{ y }}&amp;skip=1{{ '&amp;over=1' if over }}" value="">Not needed in {{ y|year_name }}</button>{% endif %}</div></form>
+{% endcall %}

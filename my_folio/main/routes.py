@@ -77,8 +77,9 @@ def page():
 def _coming(book, most=8):
     """Renewals, fixed rates maturing and 0% deals ending, soonest first."""
     today = money.today()
+    what = lambda c: "is late" if c["day"] < today else "renews"  # noqa: E731
     rows = [
-        {"day": c["day"], "text": f"{c['item'].name} renews", "price": c["price"],
+        {"day": c["day"], "text": f"{c['item'].name} {what(c)}", "price": c["price"],
          "monthly": not c["item"].yearly, "soon": c["day"] < today,
          "url": url_for("budget.renewals", bill=c["item"].id)}
         for c in mine().coming_up()

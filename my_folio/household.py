@@ -725,18 +725,10 @@ class House:
         self.s.flush()
         self.all_terms = self.s.scalars(select(Terms).order_by(Terms.year)).all()
 
-    def add(self, name, extra=False):
-        bill = Bill(id=secrets.token_hex(6), name=name, paid_by=self.me, position=self._last(),
-                    extra=extra, yearly=extra)  # fmt: skip
-        self.s.add(bill)
-        self.s.flush()
-        self.note("added", bill)
-        return bill
-
     def _last(self):
         return (self.s.scalar(select(func.max(Bill.position))) or 0) + 1
 
-    def share(self, own, item, extra=False):
+    def share(self, own, item, extra=False, new=False):
         """Move a budget line's details here. The line keeps its place."""
         bill = Bill(id=secrets.token_hex(6), name=item.name, yearly=item.yearly, due=item.due,
                     paid_by=self.me, position=self._last())  # fmt: skip
@@ -748,7 +740,7 @@ class House:
         for r in own.scalars(select(Renewal).where(Renewal.item_id == item.id)):
             self.s.add(BillRenewal(bill_id=bill.id, due=r.due, ticked=r.ticked, who=self.me))
             own.delete(r)
-        self.note("shared", bill)
+        self.note("added" if new else "shared", bill)
         if extra:
             self.s.flush()
             bill.extra = True
@@ -796,7 +788,7 @@ class House:
         for n, key in enumerate(missing):
             pays_in = key == FLAT and self.me == 1
             lines[key] = BudgetItem(shared_id=key, name="", kind="in" if pays_in else "need",
-                                    category_id=None if pays_in else _bills(own).id,
+                                    category_id=None if pays_in else usual_category(own).id,
                                     position=place + n)  # fmt: skip
             own.add(lines[key])
         own.flush()
@@ -890,7 +882,7 @@ def _day(text):
     return f"{money.short_day(day)} {day.year}"
 
 
-def _bills(own):
+def usual_category(own):
     """The category that shared bills start in."""
     rows = own.scalars(select(Category).order_by(Category.position, Category.id)).all()
     named = [c for c in rows if c.name.casefold() == "essential bills"]

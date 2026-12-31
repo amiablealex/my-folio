@@ -42,7 +42,6 @@ const dress = () => {
   card.showModal();
   card.focus({ preventScroll: true }); // not its first box, which would open the keyboard
   card.append($("#toasts")); // the page behind can't be reached while it is open
-  $("[data-here]", card)?.scrollIntoView({ block: "center" });
 };
 addEventListener("pagehide", () => { uncovered = false; dress(); });
 
@@ -67,7 +66,7 @@ const replaceAll = (next, { focus, added } = {}) => {
   const same = card && $(`dialog[id="${card.id}"]`, main);
   same?.classList.add("still"); // it was open already, so it doesn't slide in again
   dress();
-  if (same && !$("[data-here]", same)) $(".sheet", same).scrollTop = sheet;
+  if (same) $(".sheet", same).scrollTop = sheet;
   const target = $("[data-focus]", main) || (id && document.getElementById(id)) ||
     (link && $$("a[data-swap]", main).find((a) => a.getAttribute("href") === link));
   target?.focus({ preventScroll: true });
@@ -132,20 +131,27 @@ const send = (url, data, how = {}) => (queue = queue.then(async () => {
   if (how.box && shape(next) === shape(main) && !("whole" in how.box.dataset)) replaceParts(next);
   else replaceAll(next, how);
   // Opening a card is a step the phone's back button can undo.
-  const opened = !card && $("dialog", main);
-  if (opened && !how.popped) history.pushState({ card: true }, "", r.url);
+  const now = main && $("dialog", main);
+  if (now && !card && !how.popped) history.pushState({ card: true }, "", r.url);
+  else if (card && !now && history.state?.card) { closed = r.url; history.back(); } // saved and shut
   else history.replaceState(history.state, "", r.url);
   return true;
 }).catch(() => { location.reload(); }));
 
 // ── Closing a card ──────────────────────────────────────────────────────
-let opener; // the name that was pressed, to go back to
-addEventListener("popstate", () => send(location.href, null, { popped: true, focus: opener }));
+let opener; // what was pressed to open it, to go back to
+let closed; // the address a card left behind when saving also shut it
+addEventListener("popstate", () => {
+  if (closed) history.replaceState(null, "", closed);
+  else send(location.href, null, { popped: true, focus: opener });
+  closed = null;
+});
 const shut = () => {
   document.activeElement?.blur(); // a box being typed in is saved first
   const link = $("[data-shut]", main);
   if (!link) return;
-  queue.then(() => { if (history.state?.card) history.back(); else send(link.href); });
+  const over = link.dataset.shut; // there is another card to go back to
+  queue.then(() => { if (history.state?.card && !over) history.back(); else send(link.href); });
 };
 document.addEventListener("cancel", (e) => {
   if (e.target.matches("dialog")) { e.preventDefault(); shut(); }
@@ -203,7 +209,7 @@ document.addEventListener("submit", async (e) => {
   e.preventDefault();
   const data = new FormData(form);
   if (e.submitter?.name) data.set(e.submitter.name, e.submitter.value);
-  await send(form.dataset.form, data, { focus: $("input", form).id });
+  await send(form.dataset.form, data, { focus: form.closest("dialog") ? opener : $("input", form).id });
 });
 
 document.addEventListener("click", (e) => {
@@ -222,7 +228,7 @@ document.addEventListener("click", (e) => {
   } else if ((hit = on("a[data-swap]"))) {
     if (e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
-    if (hit.matches(".bn")) opener = hit.id;
+    if (hit.id && !hit.closest("dialog")) opener = hit.id;
     send(hit.href);
   } else if ((hit = on("[data-cover], [data-figure]"))) {
     uncovered = hit.matches("[data-cover]");
@@ -242,7 +248,7 @@ document.addEventListener("click", (e) => {
 });
 
 // On a phone the account list, the filters and the lists in Setup start folded.
-const phone = matchMedia("(max-width: 720px)").matches;
+const phone = matchMedia("(max-width: 940px)").matches;
 $$(".acc, .fold").forEach((d) => {
   const wanted = !!location.hash && d.closest("section")?.id === location.hash.slice(1);
   const opened = d.querySelector("[aria-expanded=true]");

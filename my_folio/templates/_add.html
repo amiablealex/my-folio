@@ -1,0 +1,15 @@
+{# A new bill, item, or line of pay. It is only added once it has what it needs. #}
+{% if adding %}{% set to = adding.to %}{% set pay = to in ("in", "out") %}{% set shares = to in ("regular", "extra") %}
+{% set what = {"in": "income", "out": "a deduction", "regular": "a regular bill", "extra": "an extra bill", "bill": "a bill"}.get(to, "an item") %}
+{% macro choice(name, options, chosen) %}<span class="seg">{% for value, label in options %}<label><input type="radio" name="{{ name }}" id="{{ name }}-{{ value }}" value="{{ value }}"{% if value == chosen %} checked{% endif %}>{{ label }}</label>{% endfor %}</span>{% endmacro %}
+{% call ui.pop("add", "Add " ~ what, {"add": None}, "small") %}
+<form class="quick" data-form="{{ url_for('budget.add_item') }}"><input type="hidden" name="year" value="{{ year }}">{% if request.endpoint == "budget.page" and not pay %}<input type="hidden" name="open" value="1">{% endif %}{% if pay %}<input type="hidden" name="kind" value="{{ to }}">{% endif %}
+<label class="f all"><span>Name</span><input class="in" id="new-name" name="name" maxlength="60" autocomplete="off" required data-focus></label>
+<label class="f"><span>Price</span><span class="pound"><input class="in num amount" id="new-amount" name="amount" inputmode="decimal" autocomplete="off" required></span></label>
+<fieldset><legend>How often</legend>{{ choice("often", (("month", "Monthly"), ("year", "Yearly")), "year" if to in ("extra", "bill") else "month") }}</fieldset>
+{% if not pay %}<label class="f"><span><span class="if-y">{{ "Due" if to == "bill" else "Due, if it has a date" }}</span><span class="if-m">Contract ends{{ "" if to == "bill" else ", if it does" }}</span></span><input type="date" class="in" name="due" min="2000-01-01" max="2100-12-31"{{ " required" if to == "bill" }}></label>
+<label class="f"><span>Category</span><select class="in" name="category">{% for c in budget.categories %}<option value="{{ c.id }}"{% if c.id == adding.category %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>
+<fieldset class="all"><legend>Counts as</legend>{{ choice("kind", (("need", "Need"), ("want", "Want"), ("saving", "Saving")), "need") }}</fieldset>
+{% if shares %}<input type="hidden" name="share" value="{{ "extra" if to == "extra" else "1" }}">{% elif house %}<fieldset class="all"><legend>Shared with {{ house.name(house.other) }}</legend>{{ choice("share", (("0", "No"), ("1", "Regular"), ("extra", "Extra")), "0") }}</fieldset>{% endif %}{% endif %}
+<div class="all acts"><button class="btn go">Add</button><a class="btn" data-swap data-shut href="{{ here(add=None) }}">Cancel</a></div></form>
+{% endcall %}{% endif %}

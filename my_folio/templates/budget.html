@@ -19,13 +19,13 @@
 {% for i in items %}<div class="it op">{% if i.shared_id and not i.bill %}<a class="tl el bn" title="Change in Shared" href="{{ url_for('budget.shared', year=year) }}">{{ i.name }}</a>{% else %}<span class="row nw nmc">{{ b.name(i) }}{% if i.bill %}<span class="ps" title="Shared">{{ b.people() }}</span>{% endif %}</span>{% endif %}
 {{ b.full(i, year) }}{% if house %}<span class="mp">{% if i.bill and (split_up or i.bill.extra) %}{% set mine = house.part(10000, i.bill, year, house.me) / 100 %}{{ b.line(mine) }}<span class="s">{{ mine|round(1)|pc }}</span>{% endif %}</span>{% endif %}
 <span class="soft s kd">{{ i.kind|capitalize }}</span><span class="r mo">{{ ui.private("£" ~ twelfth(budget.yearly(i, year))|box) }}</span></div>{% endfor %}
-<div class="row adds"><button class="btn" type="button" data-post="{{ url_for('budget.add_item', category_id=c.id) }}">+ Item</button><a class="btn x" data-swap href="{{ here(category=c.id) }}">Edit category</a>{% if c.pot_id %}{{ ui.go(url_for("budget.pots", year=year), pots[c.pot_id].name ~ " pot") }}{% endif %}</div></div>{% endif %}{% endfor %}
+<div class="row adds"><a class="btn" data-swap id="add-{{ c.id }}" href="{{ here(add=c.id) }}">+ Item</a><a class="btn x" data-swap href="{{ here(category=c.id) }}">Edit category</a>{% if c.pot_id %}{{ ui.go(url_for("budget.pots", year=year), pots[c.pot_id].name ~ " pot") }}{% endif %}</div></div>{% endif %}{% endfor %}
 <div class="wf b hr"><span id="left-name" data-part>{{ "Over budget" if fall.left < 0 else "Unallocated" }}</span><span class="tr" id="bar-left" data-part>{{ bar(fall.left_bar, "#c8401f" if fall.left < 0 else "#a9b2ab") }}</span><span class="n r" id="left" data-part>{{ ui.amount(twelfth(fall.left)) }}</span></div>
 </div>
-<div class="row"><button class="btn" type="button" data-post="{{ url_for('budget.add_category') }}">+ Category</button><button class="btn" type="button" data-post="{{ url_for('budget.add_pay', kind='in') }}">+ Income</button><button class="btn" type="button" data-post="{{ url_for('budget.add_pay', kind='out') }}">+ Deduction</button></div>
+<div class="row"><button class="btn" type="button" data-post="{{ url_for('budget.add_category') }}">+ Category</button><a class="btn" data-swap id="add-in" href="{{ here(add="in") }}">+ Income</a><a class="btn" data-swap id="add-out" href="{{ here(add="out") }}">+ Deduction</a></div>
 </section>
 </div>
-{% include "_bill.html" %}
+{% include "_bill.html" %}{% include "_add.html" %}
 {% if group %}{% set c = group %}{% call ui.pop("category", c.name, {"category": None, "at": None}) %}<div class="facts">
 <label class="f nam"><span>Name</span><input class="in" id="category-{{ c.id }}" data-save="{{ url_for('budget.edit_category', category_id=c.id, field='name') }}" value="{{ c.name }}" maxlength="60" autocomplete="off"{% if at == "name" %} data-focus{% endif %}></label>
 <label class="f"><span>Colour</span><input type="color" class="in colour" id="colour-{{ c.id }}" data-save="{{ url_for('budget.edit_category', category_id=c.id, field='colour') }}" value="{{ c.colour }}"></label>

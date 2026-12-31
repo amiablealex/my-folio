@@ -35,15 +35,12 @@ class Lines:
         return item
 
     def item(self, category, name, amount, year=2026, yearly=False, due=None, kind="need"):
-        self.pages.save(f"/budget/category/{self.category(category)}/item")
+        self.pages.save("/budget/item", name=name, kind=kind, amount=amount, year=year,
+                        often="year" if yearly else "month",
+                        category=self.category(category))  # fmt: skip
         item = self.newest(BudgetItem)
-        self.pages.save(f"/budget/item/{item}/name", name)
-        self.pages.save(f"/budget/item/{item}/kind", kind)
-        if yearly:
-            self.pages.save(f"/budget/item/{item}/often", "year")
         if due:
             self.pages.save(f"/budget/item/{item}/due", due)
-        self.price(item, amount, year)
         return item
 
     def price(self, item, amount, year=2026, **kw):
@@ -170,8 +167,8 @@ def test_changing_lines(pages, budget):
     pages.save(f"/budget/item/{pay}/due", "2026-08-01", ok=False)
     for bad in ("0002-08-14", "soon", "2026-02-30"):
         pages.save(f"/budget/item/{item}/due", bad, ok=False)
-    pages.save("/budget/pay/in")
-    pages.save("/budget/pay/out")
+    pages.save("/budget/item", name="New income", kind="in", amount="0")
+    pages.save("/budget/item", name="New deduction", kind="out", amount="0")
     assert [i.kind for i in budget.now.pay] == ["in", "in", "out", "out", "out", "out"]
     pages.save(f"/budget/item/{item}/delete")
     assert "Phone deleted" in pages.get("/budget").text
@@ -643,3 +640,58 @@ def test_existing_logins_get_the_starting_budget_once(pages, budget):
         s.commit()
         defaults.ensure(s)
         assert s.query(Category).count() == 0
+
+
+def test_adding_a_bill_in_one_go(pages, budget):
+    """Everything is asked for before it is added, so none is left half filled in."""
+    before = len(budget.now.items)
+    form = pages.get("/budget/renewals?add=bill").text.split("<dialog")[1]
+    assert "Add a bill" in form and "Shared with" not in form
+    bad = (
+        {"name": "", "amount": "9"},
+        {"name": "Vet", "amount": ""},
+        {"name": "Vet", "amount": "-9"},
+        {"name": "Vet", "amount": "9", "due": "soon"},
+        {"name": "Vet", "amount": "9", "kind": "treat"},
+        {"name": "Vet", "amount": "9", "category": "99"},
+        {"name": "Vet", "amount": "9", "share": "1"},
+        {"name": "Vet", "amount": "9", "year": "2040"},
+    )
+    for form in bad:
+        pages.save("/budget/item", ok=False, **form)
+    assert len(budget.now.items) == before
+    r = pages.c.post(
+        "/budget/item",
+        data={"name": "MOT", "amount": "54.85", "often": "year", "due": "2026-10-27"},
+        headers={"Referer": "http://localhost/budget/renewals?add=bill&year=2026"},
+    )
+    assert r.location.endswith("/budget/renewals?year=2026")
+    line = budget.now.line("MOT")
+    assert (line.yearly, line.due, line.kind) == (True, date(2027, 10, 27), "need")
+    # October has gone by without a payment, so it is waiting to be marked.
+    assert [r["item"].name for r in budget.now.to_renew()["Overdue"]] == ["MOT"]
+    pages.save("/undo")
+    assert len(budget.now.items) == before
+
+
+def test_paying_has_a_card_of_its_own(pages, budget):
+    item = budget.item("Tech", "Cloud", "24.99", yearly=True, due="2027-02-11")
+    page = pages.get(f"/budget/renewals?bill={item}&pay=2026").text
+    assert page.count("<dialog") == 1 and "Mark Cloud as paid" in page
+    assert 'name="amount"' in page and "Provider" not in page and "Category" not in page
+
+    def after(address, **data):
+        r = pages.c.post(
+            f"/budget/item/{item}/pay",
+            data={"year": 2026, "amount": "24.99", **data},
+            headers={"Referer": f"http://localhost/budget/renewals{address}"},
+        )
+        return r.location.partition("/budget/renewals")[2]
+
+    # From the list it shuts. From the bill's own card it goes back to that.
+    assert after(f"?bill={item}&pay=2026") == ""
+    pages.save(f"/budget/item/{item}/unpaid/2026")
+    assert after(f"?bill={item}&pay=2026&over=1", over="1") == f"?bill={item}"
+    # Once it is paid there is nothing to fill in, so the bill's card opens.
+    page = pages.get(f"/budget/renewals?bill={item}&pay=2026").text
+    assert "Mark Cloud as paid" not in page and 'id="pop-bill"' in page

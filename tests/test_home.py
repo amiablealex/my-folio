@@ -1,4 +1,5 @@
 import re
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -107,3 +108,14 @@ def test_one_month_only():
 @pytest.mark.parametrize("url", ["/check-in/2027-01", "/check-in/1999-12", "/check-in/2026-13"])
 def test_months_that_cannot_be_opened(pages, url):
     assert pages.get(url).status_code == 404
+
+
+def test_every_style_rule_is_whole():
+    """A browser quietly drops a rule it can't read, and one held the phone layout."""
+    path = Path(__file__).parent.parent / "my_folio" / "static" / "app.css"
+    css = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
+    assert css.count("{") == css.count("}")
+    for selector in re.findall(r"([^{}]+)(?=[{}])", css):
+        assert not selector.strip().endswith(","), selector[-80:]
+    phone = css.partition("@media(max-width:980px){")[2][:200]
+    assert ".hero>div,.g2," in phone and "{grid-template-columns:minmax(0,1fr)}" in phone

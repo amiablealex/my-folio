@@ -3,7 +3,7 @@
 {% block title %}Shared bills · my-folio{% endblock %}
 {% block main %}
 {% set me, other = house.me, house.other %}{% set them = house.name(other) %}{% set colour = {me: "me", other: "pa", None: "np"} %}
-{% macro share(i, y) %}{% set mine = house.part(10000, i.bill, y, me) / 100 %}<span class="sv2" title="{{ house.name(me) }} {{ mine|pc }}, {{ them }} {{ (100 - mine)|pc }}">{{ b.line(mine) }}<span class="s soft n">{{ mine|round|int }}/{{ (100 - mine)|round|int }}</span></span>{% endmacro %}
+{% macro share(i, y) %}{% set mine = house.part(10000, i.bill, y, me) / 100 %}<span class="sv2{{ " same" if i.bill.share_bp is none }}" title="{{ house.name(me) }} {{ mine|pc }}, {{ them }} {{ (100 - mine)|pc }}">{{ b.line(mine) }}<span class="s soft n">{{ mine|round|int }}/{{ (100 - mine)|round|int }}</span></span>{% endmacro %}
 {% macro adder(where, label) %}<div><select class="in w170" id="add-{{ where }}" data-save="{{ url_for('budget.add_shared', to=where) }}" data-whole aria-label="{{ label }}"><option value="">+ {{ label }}</option><option value="new">New bill</option>{% if private %}<optgroup label="From my budget">{% for i in private %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</optgroup>{% endif %}</select></div>{% endmacro %}
 {% macro usual() %}<span class="row nw gap5">{% if house.manages %}<span class="soft">Usual split</span>{{ b.split_box("usual", url_for("budget.terms", year=year, field="usual"), sums.usual, sums.usual) }}{% else %}<span class="soft">Usual split: {{ house.name(me) }} {{ (mine_of(sums.usual) / 100)|pc }}</span>{% endif %}</span>{% endmacro %}
 {% macro paid(r, kind) %}{% set i, p = r.item, r.payment %}<div class="bl op {{ kind }}">{{ b.name(i) }}{{ b.full(i, p.year) }}{{ share(i, p.year) }}
@@ -12,9 +12,9 @@
 <div class="wrap">
 {{ b.head("shared", year, before, after) }}
 <section class="card">
-<div class="row btw"><h2>Household regulars</h2>{% if house.manages %}<div class="seg" role="group" aria-label="How regular bills are split">{% for key, label in methods.items() %}<button type="button" data-post="{{ url_for('budget.terms', year=year, field='method') }}" value="{{ key }}"{% if key == sums.method %} class="on" aria-pressed="true"{% endif %}>{{ label }}</button>{% endfor %}</div>{% endif %}</div>
+<div class="row btw"><h2>Household regulars</h2>{% if house.manages %}<a class="sc tidy" data-swap id="split-open" href="{{ here(split=1) }}">How we split <span aria-hidden="true">›</span></a><div class="seg wide" role="group" aria-label="How regular bills are split">{% for key, label in methods.items() %}<button type="button" data-post="{{ url_for('budget.terms', year=year, field='method') }}" value="{{ key }}"{% if key == sums.method %} class="on" aria-pressed="true"{% endif %}>{{ label }}</button>{% endfor %}</div>{% endif %}</div>
 <div class="terms">
-{% if sums.method == "split" %}{{ usual() }}{% elif house.manages %}<div class="row nw"><label for="flat">{{ them if me == 1 else "I" }} pay{{ "s" if me == 1 }} {{ "me" if me == 1 else them }} £</label>{{ ui.save("flat", url_for("budget.terms", year=year, field="flat"), sums.flat|box, "Flat amount a month", cls="num w62", extra='inputmode="decimal"') }}<span class="soft">/m</span></div>
+{% if sums.method == "split" %}<div class="wide">{{ usual() }}</div>{% elif house.manages %}<div class="row nw wide"><label for="flat">{{ them if me == 1 else "I" }} pay{{ "s" if me == 1 }} {{ "me" if me == 1 else them }} £</label>{{ ui.save("flat", url_for("budget.terms", year=year, field="flat"), sums.flat|box, "Flat amount a month", cls="num amount w62", extra='inputmode="decimal"') }}<span class="soft">/m</span></div>
 {% else %}<div class="row nw base"><span>I pay {{ them }}</span><span class="mid n" id="pays" data-part>{{ ui.amount(sums.flat) }}</span><span class="soft">/m</span></div>{% endif %}
 <div class="col gap6" id="sums" data-part><div class="row btw"><span><span class="mid n">{{ ui.amount(sums.total) }}</span> <span class="soft">/m</span></span>
 {% if sums.owed %}<span>{{ house.name(sums.owes, "I") }} owe{{ "s" if sums.owes == other }} {{ house.name(3 - sums.owes, "me") }} <b>{{ ui.amount(sums.owed) }}</b> /m</span>
@@ -26,14 +26,14 @@
 {% for i in regulars %}{% set r = state.get(i.id) %}{% set now = r and r.group in ("Overdue", "Soon") %}{% set cost = house.yearly(i.bill, year) %}{% set mine = house.part(cost, i.bill, year, me) %}<div class="rg op {{ 'now' if now }}">{{ b.name(i) }}
 <span class="r fp{{ ' soft' if not i.yearly }}">{{ ui.private("£" ~ (budget.price(i, year) or 0)|box) }}<span class="soft s"> {{ "/y" if i.yearly else "/m" }}</span></span><span class="r b am">{{ ui.private("£" ~ twelfth(cost)|box) }}</span>
 <span class="r p1">{{ ui.private("£" ~ twelfth(mine)|box) }}</span><span class="sb" aria-hidden="true">{% if cost %}<i class="me" style="width:{{ 100 * mine / dearest }}%"></i><i class="pa" style="width:{{ 100 * (cost - mine) / dearest }}%"></i>{% endif %}</span><span class="p2">{{ ui.private("£" ~ (twelfth(cost) - twelfth(mine))|box) }}</span>
-<span class="wh{{ ' soft' if r and r.record }}">{% if r %}{{ b.when(r) }}{% endif %}</span>
+<span class="wh{{ ' soft' if r and r.record }}">{% if i.yearly %}<span class="tidy soft">{{ ui.private("£" ~ (budget.price(i, year) or 0)|box) }} /y{{ " · " if r }}</span>{% endif %}{% if r %}{{ b.when(r) }}{% endif %}</span>
 <span class="act">{% if now %}{{ b.care(i) }}{{ b.acts(r) }}{% elif sums.method == "split" %}<span class="soft s">{{ house.name(i.bill.paid_by, "I") }} pay{{ "s" if i.bill.paid_by == other }}</span>{% endif %}</span></div>{% endfor %}
 <div class="rg b sumline"><span>Total a month</span><span></span><span class="r am">{{ ui.amount(sums.total) }}</span><span class="r p1">{{ ui.amount(sums.parts[me]) }}</span><span></span><span class="p2">{{ ui.amount(sums.parts[other]) }}</span><span></span><span></span></div></div>
 {% else %}<span class="soft">No regular bills yet. Add one here, or open a bill in Monthly and share it.</span>{% endif %}
 {{ adder("regulars", "Regular bill") }}
 </section>
 <section class="card" id="extras">
-<div class="row btw"><h2>Extras</h2>{% if sums.method == "flat" %}{{ usual() }}{% endif %}</div>
+<div class="row btw"><h2>Extras</h2>{% if sums.method == "flat" %}<span{% if house.manages %} class="wide"{% endif %}>{{ usual() }}</span>{% endif %}</div>
 {% if to_pay or owed or settled %}<div class="terms ex">
 <div class="col gap2" id="balance" data-part>{% if balance.net %}<span>{{ house.name(balance.who, "I") }} owe{{ "s" if balance.who == other }} {{ house.name(3 - balance.who, "me") }}</span><span class="row nw"><span class="mid n">{{ ui.private("£" ~ balance.net|box) }}</span>{% if balance.rows|length > 1 %}<form method="post" action="{{ url_for('budget.settle_all') }}" data-sure="All paid back">{{ ui.csrf() }}<button class="btn">All paid back</button></form>{% endif %}</span>{% if balance.by[1] and balance.by[2] %}<span class="soft s">{{ ui.private("£" ~ balance.by[balance.who]|box) }} less {{ ui.private("£" ~ balance.by[3 - balance.who]|box) }}</span>{% endif %}{% elif balance.rows %}<span>You're even</span><form method="post" action="{{ url_for('budget.settle_all') }}" data-sure="All paid back">{{ ui.csrf() }}<button class="btn">All paid back</button></form>{% else %}<span class="soft">Nothing owed</span>{% endif %}</div>
 <div class="col gap6" id="paid-sums" data-part><span class="soft">Paid in {{ year|year_name }}</span><div class="two2" aria-hidden="true">{% for w, pence, percent in extras_paid if pence %}<i class="{{ colour[w] }}" style="width:{{ percent }}%"></i>{% endfor %}</div>
@@ -46,7 +46,11 @@
 {% else %}<span class="soft">For bills either of you might pay, such as car insurance. Mark each one as paid, and see who owes whom.</span>{% endif %}
 {{ adder("extras", "Extra bill") }}
 </section>
-{% if activity %}<section class="card tight"><h2>Activity</h2><div class="log" id="log" data-part>{% for e in activity %}<span class="soft n">{{ e.day.date()|short_day }}</span><span>{{ e.who }} {{ e.what[0] }}{% if e.what[1] %} {{ ui.private(e.what[1]) }}{% endif %}</span>{% endfor %}</div>{% if more %}<div><a class="sc" data-swap href="{{ here(log='all') }}">Show more</a></div>{% endif %}</section>{% endif %}
+{% if activity %}<section class="card tight"><details class="fold" id="fold-log" open><summary><h2>Activity</h2></summary><div class="fin"><div class="log" id="log" data-part>{% for e in activity %}<span class="soft n">{{ e.day.date()|short_day }}</span><span>{{ e.who }} {{ e.what[0] }}{% if e.what[1] %} {{ ui.private(e.what[1]) }}{% endif %}</span>{% endfor %}</div>{% if more %}<div><a class="sc" data-swap href="{{ here(log='all') }}">Show more</a></div>{% endif %}</div></details></section>{% endif %}
 </div>
-{% include "_bill.html" %}
+{% include "_bill.html" %}{% include "_add.html" %}
+{% if request.args.get("split") and house.manages %}{% call ui.pop("split", "How we split", {"split": None}, "small") %}<div class="quick">
+<div class="f all"><span>Regular bills, {{ year|year_name }}</span><span class="seg" role="group" aria-label="How regular bills are split">{% for key, label in methods.items() %}<button type="button" data-post="{{ url_for('budget.terms', year=year, field='method') }}" value="{{ key }}"{% if key == sums.method %} class="on" aria-pressed="true"{% endif %}>{{ label }}</button>{% endfor %}</span></div>
+{% if sums.method == "flat" %}<label class="f all"><span>{{ them if me == 1 else "I" }} pay{{ "s" if me == 1 }} {{ "me" if me == 1 else them }} a month</span><span class="pound">{{ ui.save("flat-2", url_for("budget.terms", year=year, field="flat"), sums.flat|box, "Flat amount a month", cls="num amount", extra='inputmode="decimal"') }}</span></label>{% endif %}
+<div class="f all"><span>{{ "Extras" if sums.method == "flat" else "Every bill" }}, unless a bill has its own split</span>{{ b.split_box("usual-2", url_for("budget.terms", year=year, field="usual"), sums.usual, sums.usual) }}</div></div>{% endcall %}{% endif %}
 {% endblock %}

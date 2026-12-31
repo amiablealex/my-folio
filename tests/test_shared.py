@@ -53,15 +53,13 @@ class Someone(Pages):
     def add(self, name, amount, yearly=False, due=None, year=2026):
         with self.db() as s:
             category = s.scalar(select(Category.id).where(Category.name == "Essential bills"))
-        self.save(f"/budget/category/{category}/item")
+        often = "year" if yearly else "month"
+        self.save("/budget/item", name=name, amount=amount, year=year, often=often,
+                  category=category)  # fmt: skip
         with self.db() as s:
             item = s.scalar(select(BudgetItem.id).order_by(BudgetItem.id.desc()))
-        self.save(f"/budget/item/{item}/name", name)
-        if yearly:
-            self.save(f"/budget/item/{item}/often", "year")
         if due:
             self.save(f"/budget/item/{item}/due", due)
-        self.save(f"/budget/item/{item}/price/{year}", amount)
         return item
 
     def share(self, *items):
@@ -110,11 +108,7 @@ def bills(sam):
     """Made-up bills: £280 a month of regulars, and one extra that Jo pays."""
     items = sam.add("Energy", "70"), sam.add("Council tax", "200"), sam.add("Cover", "120", True)
     sam.share(*items)
-    sam.save("/budget/shared/add", "new")
-    tv = sam.line("New bill")
-    sam.save(f"/budget/item/{tv}/name", "TV")
-    sam.save(f"/budget/item/{tv}/price/2026", "20")
-    sam.save(f"/budget/item/{sam.line('TV')}/share", "extra")
+    sam.save("/budget/item", name="TV", amount="20", share="extra")
     _pay(sam, "TV", 2)
     return sam
 
@@ -911,3 +905,23 @@ def test_which_payments_are_moved_back_a_year():
     ]
     moved = {bill: new for bill, _, new in money.paid_a_year_early(rows)}
     assert moved == {"early": date(2026, 6, 27), "leap": date(2027, 2, 28)}
+
+
+def test_adding_a_shared_bill(sam, jo):
+    for to, share in (("regular", "1"), ("extra", "extra")):
+        page = sam.get(f"/budget/shared?add={to}").text
+        assert f'name="share" value="{share}"' in page
+    sam.save("/budget/item", name="Water", amount="38", share="1")
+    sam.save("/budget/item", name="Vet", amount="90", often="year", share="extra")
+    house = jo.budget().house
+    assert {b.name: b.extra for b in house.bills.values()} == {"Water": False, "Vet": True}
+    assert house.yearly(house.bills[sam.bill("Water")], 2026) == 45600
+    assert "Sam added Vet" in _text(jo.shared_page())
+    sam.save("/budget/item", name="Rent", amount="9", kind="in", share="1", ok=False)
+
+
+def test_how_we_split_can_be_changed_on_a_phone(sam, jo):
+    sam.terms("method", "flat")
+    page = sam.get("/budget/shared?split=1").text
+    assert 'id="flat-2"' in page and 'id="usual-2"' in page
+    assert "<dialog" not in jo.get("/budget/shared?split=1").text

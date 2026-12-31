@@ -13,9 +13,9 @@
 {% if now or year == budget.now %}<div><h2 class="gh">To do</h2>{% for r in now %}{{ row(r, "now") }}{% else %}<div class="bl none soft">Nothing due in the next 60 days</div>{% endfor %}</div>{% endif %}
 {% if later %}<div><h2 class="gh">{{ "Not recorded" if year < budget.now else "Later" }}</h2>{% for r in later %}{{ row(r, "wait") }}{% endfor %}</div>{% endif %}
 {% if groups.Done %}<div><h2 class="gh">Done</h2>{% for r in groups.Done %}{{ row(r, "paid") }}{% endfor %}</div>{% endif %}
-{% else %}<span class="soft">{{ "Nothing recorded for " ~ year|year_name if year < budget.now else "Nothing here has a date yet. Choose a bill to give it one." }}</span>{% endif %}
-{% if undated %}<div><select class="in w170" id="add-renewal" data-save="{{ url_for('budget.add_renewal') }}" data-whole aria-label="Add a renewal date"><option value="">+ Renewal</option>{% for i in undated %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</select></div>{% else %}<div>{{ ui.go(url_for("budget.page"), "Add bills in Monthly") }}</div>{% endif %}
+{% else %}<span class="soft">{{ "Nothing recorded for " ~ year|year_name if year < budget.now else "Nothing here has a date yet. Add a bill, or choose one to give it a date." }}</span>{% endif %}
+<div><select class="in w170" id="add-renewal" data-save="{{ url_for('budget.add_renewal') }}" data-whole aria-label="Add a renewal date"><option value="">+ Renewal</option><option value="new">New bill</option>{% if undated %}<optgroup label="Without a date yet">{% for i in undated %}<option value="{{ i.id }}">{{ i.name }}</option>{% endfor %}</optgroup>{% endif %}</select></div>
 </section>
 </div>
-{% include "_bill.html" %}
+{% include "_bill.html" %}{% include "_add.html" %}
 {% endblock %}

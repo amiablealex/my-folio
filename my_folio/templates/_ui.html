@@ -38,8 +38,8 @@
 {% macro correction_list(rows) %}<div id="corrections" data-part>{% if rows %}<details id="corrections-list"><summary class="soft">Corrections</summary><div class="fixes">{% for c in rows %}<span class="s">{{ c.made }}&ensp;{{ c.what }}, {{ c.month|long_month }}: {{ private(c.old) }} → {{ private(c.new) }}</span>{% endfor %}</div></details>{% endif %}</div>{% endmacro %}
 
 {# A card over the page for one thing: a bill, an account. "shut" are the parts of
-   the address that opened it. #}
-{% macro pop(id, title, shut) %}<dialog class="pop" id="pop-{{ id }}" tabindex="-1" aria-labelledby="pop-title"><div class="sheet"><div class="row btw nw ph"><h2 class="el" id="pop-title" data-part>{{ title }}</h2><a class="btn x" data-swap data-shut href="{{ here(**shut) }}" aria-label="Close">×</a></div>
+   the address that opened it, and "over" says that there is a card to go back to. #}
+{% macro pop(id, title, shut, cls="", over="") %}<dialog class="pop {{ cls }}" id="pop-{{ id }}" tabindex="-1" aria-labelledby="pop-title"><div class="sheet"><div class="row btw nw ph"><h2 class="el" id="pop-title" data-part>{{ title }}</h2><a class="btn x" data-swap data-shut{% if over %}="1"{% endif %} href="{{ here(**shut) }}" aria-label="Close">×</a></div>
 {{ caller() }}</div></dialog>{% endmacro %}
 
 {# A name that opens a card. Its whole row can be pressed. #}

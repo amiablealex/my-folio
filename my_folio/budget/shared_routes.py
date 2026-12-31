@@ -79,21 +79,20 @@ def _extras(budget, found, lines, year):
 
 @bp.post("/shared/add")
 def add_shared():
-    """A new bill, or one that is already in my own budget."""
+    """The form for a new bill, or one that is already in my own budget."""
     found, value = _house(), request.form.get("value", "")
     extra = request.args.get("to") == "extras"
     if value == "new":
-        bill = found.add("New bill", extra)
-    else:
-        item = get(BudgetItem, value)
-        if item.shared_id or item.category_id is None:
-            raise Problem("That can't be shared.")
-        bill = found.share(db(), item, extra)
+        return back(add="extra" if extra else "regular")
+    item = get(BudgetItem, value)
+    if item.shared_id or item.category_id is None:
+        raise Problem("That can't be shared.")
+    bill = found.share(db(), item, extra)
     save()
     found.reload()
     found.line_up(db())
     line = db().scalar(select(BudgetItem.id).where(BudgetItem.shared_id == bill.id))
-    return back(bill=line, pay=None, at="name" if value == "new" else None)
+    return back(bill=line, pay=None, at=None)
 
 
 @bp.post("/shared/<bill_id>/<any(paid_by,care,provider,notes,share):field>")

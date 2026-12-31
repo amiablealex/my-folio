@@ -7,7 +7,7 @@ from .. import money
 from ..book import Book, shows_holdings
 from ..db import db
 from ..defaults import COLOURS
-from ..household import house
+from ..household import house, usual_category
 from ..models import Account, BudgetItem, Category, ItemPrice, Pot, PotMove, Renewal
 from ..problem import Problem
 from ..web import back, day, get, last_place, move_up, save, text, undoable
@@ -51,9 +51,21 @@ def _page(template, budget, year, **more):
         after=year + 1 if year + 1 in budget.years else None,
         twelfth=money.twelfth,
         pots={p.id: p for p in budget.pots},
+        adding=_adding(budget),
         **_card(budget, year),
         **more,
     )
+
+
+def _adding(budget):
+    """What the form for a new line starts with, if it is open: which list it is
+    for, or the category."""
+    to = request.args.get("add")
+    if not to or not (house() or to not in ("regular", "extra")):
+        return None
+    ids = {str(c.id): c.id for c in budget.categories}
+    usual = usual_category(db()).id if ids else None
+    return {"to": "" if to in ids else to, "category": ids.get(to, usual)}
 
 
 def _asked(name, rows):
@@ -183,15 +195,32 @@ def _card(budget, year):
     if line is None or line.shared_id == "flat":
         return common | {"card": None}
     paying, log = request.args.get("pay", type=int), budget.history(line, year)
-    if paying and paying < log[-1]["year"]:  # an earlier payment to add
-        log.append({"year": paying, "price": None, "known": False, "rows": []})
     return common | {
         "card": line,
         "log": log,
-        "paying": paying,
+        "paying": paying and _paying(budget, line, paying, log),
         "next_date": _next_date,
         "kinds": KINDS,
         "months": [money.long_month(f"2000-{m:02}").split()[0] for m in range(1, 13)],
+    }
+
+
+def _paying(budget, line, year, log):
+    """What the form for a payment starts with, or None if it has been paid."""
+    rows = next((h["rows"] for h in log if h["year"] == year), None)
+    row = rows[-1] if rows else None
+    if row and row["record"] and (line.yearly or (line.bill and line.bill.extra)):
+        return None
+    if row:
+        return row
+    due = budget.due(line, year) if line.yearly and line.due else None
+    return {
+        "item": line,
+        "year": year,
+        "due": due,
+        "costs": year,
+        "record": None,
+        "group": "Unrecorded",
     }
 
 
@@ -253,24 +282,36 @@ def delete_category(category_id):
 # ── Items ────────────────────────────────────────────────────────────────
 
 
-@bp.post("/category/<int:category_id>/item")
-def add_item(category_id):
-    category = get(Category, category_id)
-    place = last_place(BudgetItem, BudgetItem.category_id == category.id)
-    item = BudgetItem(category_id=category.id, name="New item", kind="need", position=place)
-    db().add(item)
-    db().commit()
-    return back(open=category.id, bill=item.id, at="name")
-
-
-@bp.post("/pay/<any(in,out):kind>")
-def add_pay(kind):
-    name = "New income" if kind == "in" else "New deduction"
-    place = last_place(BudgetItem, BudgetItem.category_id.is_(None))
-    item = BudgetItem(name=name, kind=kind, position=place)
-    db().add(item)
-    db().commit()
-    return back(bill=item.id, at="name")
+@bp.post("/item")
+def add_item():
+    """A new line, with everything it needs, so none is left half filled in."""
+    form, budget = request.form, mine()
+    year = form.get("year", budget.now, type=int)
+    writable(year)
+    kind, shared = form.get("kind", "need"), form.get("share", "0")
+    name, pence = text(60, name="name"), _amount(form.get("amount", "").strip() or "x")
+    pay, due = kind in ("in", "out"), day(form["due"]) if form.get("due") else None
+    if not pay and kind not in KINDS:
+        raise Problem("Choose what it counts as.")
+    if shared != "0" and (pay or not house()):
+        raise Problem("Add the person you share bills with in Setup first.")
+    if pay:
+        category = None
+    else:
+        typed = form.get("category")
+        category = (get(Category, typed) if typed else usual_category(db())).id
+    item = BudgetItem(category_id=category, name=name, kind=kind)
+    item.yearly = form.get("often") == "year"
+    item.due = None if pay else next_after(due, money.today()) if due and item.yearly else due
+    item.position = last_place(BudgetItem, BudgetItem.category_id.is_(category))
+    with undoable(f"{name} is added"):
+        db().add(item)
+        db().flush()
+        db().add(ItemPrice(item_id=item.id, year=year, pence=pence))
+        db().flush()
+        if shared != "0":
+            house().share(db(), item, shared == "extra", new=True)
+    return back(add=None, **({"open": category} if form.get("open") else {}))
 
 
 @bp.post("/item/<int:item_id>/<any(name,kind,category,due,often,day,month):field>")
@@ -406,7 +447,7 @@ def pay(item_id):
             _tick(item, bill, due, paid, skipped)
         if following:
             (bill or item).due = following
-    return back(pay=None)
+    return back(pay=None, over=None, **({} if form.get("over") else {"bill": None}))
 
 
 def _tick(item, bill, due, paid, skipped=False):
@@ -503,7 +544,9 @@ def share(item_id):
 
 @bp.post("/renewal")
 def add_renewal():
-    """Open a bill's card at its date."""
+    """Open a bill's card at its date, or the form for a new one."""
+    if request.form.get("value") == "new":
+        return back(add="bill")
     item = get(BudgetItem, request.form.get("value"))
     return back(bill=item.id, pay=None, at="date")
 
