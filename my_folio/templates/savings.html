@@ -11,15 +11,12 @@
 {% for m in chart.matures %}<span class="mat{{ ' left' if m.x > 55 }}" style="{{ 'right' if m.x > 55 else 'left' }}:{{ (100 - m.x)|round(2) if m.x > 55 else m.x }}%;top:{{ (loop.index0 % 4) * 17 }}px">{{ m.name }} matures</span>{% endfor %}
 {% for m in chart.months %}<span class="hit{{ ' e' if m.x > 75 }}{{ ' st' if m.x < 12 }}" style="left:{{ m.x }}%;width:8.34%" data-tip="End of {{ m.month|short_month }}  {{ m.total|pounds }}" data-tip-hidden="{{ m.month|short_month }}"></span>{% endfor %}</div>
 <div class="ax dark">{% for m in chart.months %}<span style="left:{{ m.x }}%">{{ (m.month|short_month)[:3] }}</span>{% endfor %}</div>{% endif %}</div>
-<div><div class="sr hd"><span>Account</span><span class="r">Balance</span><span class="r p8">Rate %</span><span>Matures</span><span class="r p8">Rate after %</span><span class="r">Interest</span><span></span></div>
-{% for r in rows %}{% set a = r.account %}<div class="sr"><span class="row nw nm"><i class="dot" style="background:{{ r.colour }}"></i><span class="el">{{ a.name }}{% if a.provider %} <span class="soft s">{{ a.provider.name }}</span>{% endif %}</span></span>
-<span class="r bal">{{ ui.amount(r.balance) }}</span>
-<label data-l="Rate %">{{ ui.save("rate-%d"|format(a.id), url_for("savings.rate", account_id=a.id, year=year), r.rate|box if r.rate is not none else "", a.name ~ " rate %", cls="num", hint="0", extra='inputmode="decimal"') }}</label>
-<label data-l="Matures"><input type="date" class="in{{ '' if a.ends else ' em' }}" id="ends-{{ a.id }}" data-save="{{ url_for('savings.edit', account_id=a.id, field='ends') }}" data-whole value="{{ a.ends or '' }}" min="2000-01-01" max="2100-12-31" aria-label="{{ a.name }} maturity date" title="Only for a fixed rate"></label>
-<label data-l="After %" class="aft">{% if a.ends %}{{ ui.save("after-%d"|format(a.id), url_for("savings.edit", account_id=a.id, field="after"), a.after_bp|box if a.after_bp is not none else "", a.name ~ " rate after maturity %", cls="num", hint="0", extra='inputmode="decimal"') }}{% endif %}</label>
-<span class="r int" id="interest-{{ a.id }}" data-part>{{ ui.amount(r.interest, cls="b") }}</span>
-<span class="rm">{% if r.added %}<button class="btn x" type="button" data-post="{{ url_for('savings.remove', account_id=a.id) }}" aria-label="Remove {{ a.name }} from Savings" title="Remove from Savings">×</button>{% endif %}</span></div>{% endfor %}</div>{% endif %}
+<div><div class="sr hd"><span>Account</span><span class="r">Balance</span><span class="r">Rate</span><span>Matures</span><span class="r">Rate after</span><span class="r">Interest</span></div>
+{% for r in rows %}{% set a = r.account %}<div class="sr op"><span class="row nw nm"><i class="dot" style="background:{{ r.colour }}"></i>{{ ui.open("open-%d"|format(a.id), a.name, account=a.id) }}{% if a.provider %}<span class="soft s el pv">{{ a.provider.name }}</span>{% endif %}</span>
+<span class="r bal">{{ ui.amount(r.balance) }}</span><span class="r rt">{% if r.rate is not none %}{{ r.rate|box }}%{% else %}<span class="hot">Set a rate</span>{% endif %}</span>
+<span class="soft mt">{% if a.ends %}{{ a.ends|short_day }} {{ a.ends.year }}{% endif %}</span><span class="r soft af">{% if a.ends %}{{ (a.after_bp or 0)|box }}%{% endif %}</span><span class="r int">{{ ui.amount(r.interest, cls="b") }}</span></div>{% endfor %}</div>{% endif %}
 {% if others %}<div><select class="in w170" id="add-saver" data-save="{{ url_for('savings.add') }}" data-whole aria-label="Add an account that pays interest"><option value="">+ Account</option>{% for a in others %}<option value="{{ a.id }}">{{ a.name }}</option>{% endfor %}</select></div>{% endif %}
 </section>
 </div>
+{% include "_account.html" %}
 {% endblock %}

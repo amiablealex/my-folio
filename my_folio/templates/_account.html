@@ -1,0 +1,30 @@
+{# Everything about one account, the same wherever it is opened. #}
+{% macro account_options(rows, chosen) %}{% for o in rows %}<option value="{{ o.id }}"{% if o.id == chosen %} selected{% endif %}>{{ o.name }}</option>{% endfor %}{% endmacro %}
+{% macro account_unit(h, name) %}<select class="in" id="unit-{{ h.id }}" data-save="{{ url_for('setup.edit_holding', holding_id=h.id, field='unit') }}" aria-label="{{ name }} held in"><option value="">£</option>{{ account_options(units, h.unit_id) }}</select>{% endmacro %}
+{% if card %}{% set a = card %}{% set many = shows_holdings(a) %}
+{% macro edit(field) %}{{ url_for("setup.edit_account", account_id=a.id, field=field) }}{% endmacro %}
+{% macro money_side(field) %}{{ url_for("savings.edit", account_id=a.id, field=field) }}{% endmacro %}
+{% call ui.pop("account", a.name, {"account": None, "at": None}) %}
+<datalist id="card-providers">{% for p in providers %}<option value="{{ p.name }}">{% endfor %}</datalist>
+<div class="facts">
+<label class="f nam"><span>Name</span><input class="in" id="name-{{ a.id }}" data-save="{{ edit('name') }}" value="{{ a.name }}" maxlength="60" autocomplete="off"{% if at == "name" %} data-focus{% endif %}></label>
+<label class="f"><span>Provider, if any</span><input class="in" id="provider-{{ a.id }}" data-save="{{ edit('provider') }}" value="{{ a.provider.name if a.provider }}" list="card-providers" maxlength="60" autocomplete="off"></label>
+<label class="f"><span>Account type</span><select class="in" id="type-{{ a.id }}" data-save="{{ edit('type') }}" data-whole>{{ account_options(types, a.type_id) }}</select></label>
+{% if not many %}<label class="f"><span>Held in</span>{{ account_unit(a.holdings[0], a.name) }}</label>{% endif %}
+<label class="f"><span>My share %</span><input class="in num" id="share-{{ a.id }}" data-save="{{ edit('share') }}" value="{{ a.share_bp|box }}" inputmode="decimal" autocomplete="off"></label>
+</div>
+{% if saver or owed %}<div class="years"><h3>{{ "0% deal" if owed else "Interest" }}</h3><div class="facts">
+{% if saver %}<label class="f"><span>Rate %{% if rate_year != now %}, {{ rate_year|year_name }}{% endif %}</span><input class="in num" id="rate-{{ a.id }}" data-save="{{ url_for('savings.rate', account_id=a.id, year=rate_year) }}" value="{{ rate|box if rate is not none }}" placeholder="0" inputmode="decimal" autocomplete="off"></label>
+<label class="f"><span>Matures, if fixed</span><input type="date" class="in" id="ends-{{ a.id }}" data-save="{{ money_side('ends') }}" data-whole value="{{ a.ends or '' }}" min="2000-01-01" max="2100-12-31"></label>
+{% if a.ends %}<label class="f"><span>Rate after %</span><input class="in num" id="after-{{ a.id }}" data-save="{{ money_side('after') }}" value="{{ a.after_bp|box if a.after_bp is not none }}" placeholder="0" inputmode="decimal" autocomplete="off"></label>{% endif %}
+<label class="f"><span>Set against 0% cards</span><input type="checkbox" id="matched-in-{{ a.id }}" data-save="{{ money_side('matched') }}"{% if a.matched %} checked{% endif %}></label>
+{% else %}<label class="f"><span>0% ends</span><input type="date" class="in" id="ends-{{ a.id }}" data-save="{{ money_side('ends') }}" value="{{ a.ends or '' }}" min="2000-01-01" max="2100-12-31"></label>
+<label class="f"><span>Limit £</span><input class="in num amount" id="limit-{{ a.id }}" data-save="{{ url_for('cards.limit', account_id=a.id) }}" value="{{ a.card_limit|box }}" inputmode="decimal" autocomplete="off"></label>{% endif %}</div></div>{% endif %}
+{% if many %}<div class="years"><h3>Holdings</h3><div class="ho hd"><span>Name</span><span>Asset class</span><span>Held in</span><span></span></div>
+{% for h in a.holdings %}<div class="ho"><input class="in" id="holding-{{ h.id }}" data-save="{{ url_for('setup.edit_holding', holding_id=h.id, field='name') }}" value="{{ h.name }}" aria-label="Holding name" maxlength="60" autocomplete="off">
+<select class="in" id="class-{{ h.id }}" data-save="{{ url_for('setup.edit_holding', holding_id=h.id, field='class') }}" aria-label="{{ h.name }} asset class"><option value="">{{ a.type.asset_class.name }}</option>{% for c in classes if c.id != a.type.class_id %}<option value="{{ c.id }}"{% if c.id == h.class_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+{{ account_unit(h, h.name) }}
+<span class="row nw end">{% if h.sold_month %}<span class="soft s">Sold {{ h.sold_month|short_month }}</span>{% endif %}<button class="btn x" type="button" data-post="{{ url_for('setup.delete_holding', holding_id=h.id) }}" aria-label="Delete {{ h.name }}"{% if h.id in recorded %} title="Also deletes its past balances"{% endif %}>×</button></span></div>{% endfor %}
+<div><button class="btn" type="button" data-added="[id^=holding-]" data-post="{{ url_for('checkin.add_holding', account_id=a.id) }}">+ Holding</button></div></div>{% endif %}
+<div class="row btw"><span class="row">{% if not first %}<button class="btn x" type="button" data-post="{{ url_for('setup.move_account', account_id=a.id) }}">Move up</button>{% endif %}{% if added %}<button class="btn x" type="button" data-post="{{ url_for('savings.remove', account_id=a.id) }}">Remove from Savings</button>{% endif %}</span>{% if a.holdings|selectattr("id", "in", recorded)|list %}<button class="btn x" type="button" data-post="{{ url_for('setup.close_account', account_id=a.id) }}" title="Keeps the months already recorded">Close account</button>{% else %}<button class="btn x" type="button" data-post="{{ url_for('setup.delete_account', account_id=a.id) }}">Delete</button>{% endif %}</div>
+{% endcall %}{% endif %}

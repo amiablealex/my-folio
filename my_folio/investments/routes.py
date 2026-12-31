@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request, session
+from flask import Blueprint, render_template, request
 from sqlalchemy import select
 
 from .. import money
@@ -111,7 +111,8 @@ def holdings():
     book = Book(db())
     month, held = current(book)
     shown, filters = _filters(held)
-    opened = request.args.get("open", type=int)
+    wanted = request.args.get("holding", type=int)
+    card = next((h for h in shown if h.id == wanted), None)
     regions = {r.id: r.name for r in _regions()}
     rows = [
         {"h": h, "value": book.value(h, month) if book.held(h, month) else None,
@@ -128,15 +129,16 @@ def holdings():
         rows=rows,
         kinds=KINDS,
         regions=regions,
-        opened=opened,
-        shares={r.region_id: r.bp for h in shown if h.id == opened for r in h.regions},
+        card=card,
+        at=request.args.get("at"),
+        shows_holdings=shows_holdings,
+        shares={r.region_id: r.bp for r in card.regions} if card else {},
         splits=list(SPLITS),
         filled=[h for h in held if h.regions],
         categories=db().scalars(
             select(InvestmentCategory).order_by(InvestmentCategory.position, InvestmentCategory.id)
         ).all(),
         into=[a for a in book.accounts if a.type.has_holdings and not _closed(a)],
-        new=session.pop("new_holding", None),
         title=title,
     )  # fmt: skip
 
@@ -170,8 +172,7 @@ def add_holding():
     )
     db().add(h)
     db().commit()
-    session["new_holding"] = h.id
-    return back()
+    return back(holding=h.id, at="name")
 
 
 @bp.post("/holding/<int:holding_id>/<any(kind,category,monthly,target):field>")

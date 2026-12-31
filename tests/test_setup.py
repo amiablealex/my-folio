@@ -221,7 +221,7 @@ def test_a_new_holding_is_left_open_for_naming(pages):
         return pages.c.post(f"/check-in/holding/{a}", headers=headers).location
 
     assert add("/check-in/2026-12") == f"/check-in/2026-12?edit={a}"
-    assert add("/setup?open=99") == f"/setup?open={a}"
+    assert add("/setup?account=99") == f"/setup?account={a}"
     assert 'value="New holding"' in pages.get(f"/check-in/2026-12?edit={a}").text
 
 
@@ -275,5 +275,23 @@ def test_a_wallet_is_one_line_and_an_exchange_has_holdings(pages):
     a, h = pages.account("BTC wallet", "Crypto wallet", provider="")
     b, none = pages.account("Exchange", "Crypto exchange", provider="Oakbank")
     assert h and none is None
-    page = pages.get("/setup").text
-    assert f'id="unit-{h}"' in page and "0 holdings" in page
+    assert "0 holdings" in pages.get("/setup").text
+    assert f'id="unit-{h}"' in pages.get(f"/setup?account={a}").text
+    assert "+ Holding" in pages.get(f"/setup?account={b}").text
+
+
+def test_one_card_for_an_account_wherever_it_is_opened(pages):
+    saver, _ = pages.account("Saver", "Easy-access savings")
+    card, _ = pages.account("Card", "0% card")
+    for path in (f"/setup?account={saver}", f"/savings?account={saver}"):
+        shown = pages.get(path).text.split("<dialog")[1]
+        assert f'id="rate-{saver}"' in shown and f'id="provider-{saver}"' in shown
+    for path in (f"/setup?account={card}", f"/cards?account={card}"):
+        shown = pages.get(path).text.split("<dialog")[1]
+        assert (
+            f'id="limit-{card}"' in shown
+            and "0% ends" in shown
+            and f'id="rate-{card}"' not in shown
+        )
+    for path in ("/setup", "/setup?account=999", "/savings", "/cards"):
+        assert "<dialog" not in pages.get(path).text

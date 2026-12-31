@@ -121,6 +121,10 @@ class Pages(Browser):
         assert (r.status_code in (302, 303)) is ok, (r.status_code, r.text)
         return r
 
+    def pay(self, item, amount, **more):
+        """Mark a bill as paid, as its form does."""
+        return self.save(f"/budget/item/{item}/pay", amount=amount, **more)
+
     def db(self):
         """A second connection to Sam's database, to look at what was saved."""
         person = self.app.people.all()[0]

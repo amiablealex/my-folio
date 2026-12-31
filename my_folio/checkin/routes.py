@@ -305,9 +305,9 @@ def add_holding(account_id):
         )
     )
     db().commit()
-    # Leave the holding open for naming, on whichever page it was added from.
+    # Leave the holding open for naming. In Setup the account's card already is.
     on_setup = urlsplit(request.referrer or "").path == url_for("setup.page")
-    return back(**{"open" if on_setup else "edit": account.id})
+    return back(**{"account" if on_setup else "edit": account.id})
 
 
 @bp.get("/all")

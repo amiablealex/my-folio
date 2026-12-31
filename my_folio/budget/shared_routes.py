@@ -1,6 +1,7 @@
 """The Shared page: bills two people split, seen the same way by both."""
 
 from flask import g, request
+from sqlalchemy import select
 
 from .. import money
 from ..db import db
@@ -8,7 +9,7 @@ from ..household import METHODS, house
 from ..models import BudgetItem
 from ..problem import Problem
 from ..web import back, get, save, share, text, undoable
-from .routes import _page, _year, bp, mine, writable
+from .routes import _page, _year, bp, mine, one_of_us, writable
 
 
 def _house():
@@ -24,38 +25,56 @@ def shared():
     year = _year(budget)
     if not found:
         return _page("shared_none.html", budget, year, broken=bool(g.vault.home))
-    lines = sorted(
-        (i for i in budget.items if i.bill),
-        key=lambda i: (not i.due, i.due or budget.today, i.bill.position),
-    )
-    paid = {i.bill.id: found.payment(i.bill, year) for i in lines if i.bill.extra}
-    extras = [i for i in lines if i.bill.extra]
-    extras.sort(key=lambda i: bool(paid[i.bill.id]))  # still to pay comes first
-    balance = found.balance()
-    state = {r["item"].id: r for rows in budget.to_renew().values() for r in rows}
+    regulars, extras = [], []
+    for i in budget.items:
+        if i.bill:
+            (extras if i.bill.extra else regulars).append(i)
+    state = {}  # what there is to do about each regular comes before what was done
+    for r in reversed(budget.year_rows(regulars, year)):
+        if not r["record"] or r["item"].id not in state:
+            state[r["item"].id] = r
+    needs = lambda i: i.id in state and state[i.id]["group"] in ("Overdue", "Soon")  # noqa: E731
+    regulars.sort(key=lambda i: (not needs(i), -found.yearly(i.bill, year)))
     whole = request.args.get("log") == "all"
     log = found.activity(500 if whole else 9)
     return _page(
         "shared.html",
         budget,
         year,
-        house=found,
-        mine_of=lambda bp: bp if found.me == 2 else 10000 - bp,
-        mine_box=lambda bp: "" if bp is None else money.box(bp if found.me == 2 else 10000 - bp),
         sums=found.summary(year),
         methods=METHODS,
-        regulars=[i for i in lines if not i.bill.extra],
-        extras=extras,
-        paid=paid,
-        balance=balance,
-        before_this=[r for r in balance["rows"] if r["payment"] is not paid[r["bill"].id]],
-        extras_paid=found.extras_paid(year),
+        regulars=regulars,
+        dearest=max((found.yearly(i.bill, year) for i in regulars), default=0),
         state=state,
-        opened=request.args.get("bill"),
-        log=log if whole else log[:8],
+        activity=log if whole else log[:8],
         more=not whole and len(log) > 8,
         private=[i for i in budget.items if i.category_id and not i.shared_id],
+        **_extras(budget, found, extras, year),
     )
+
+
+def _extras(budget, found, lines, year):
+    """A year's extras by what there is to do: pay them, pay them back, or nothing.
+    What is owed from any other year is on the list too."""
+    to_pay, owed, settled = [], [], []
+    for r in budget.year_rows(lines, year):
+        if not r["record"]:
+            to_pay.append(r)
+            continue
+        payment = r["record"].payment
+        who, pence = found.owes(r["item"].bill, payment)
+        row = {"item": r["item"], "payment": payment, "who": who, "pence": pence,
+               "skipped": r["skipped"]}  # fmt: skip
+        (owed if pence and not payment.settled else settled).append(row)
+    balance = found.balance()
+    line = {i.bill.id: i for i in lines}
+    for r in balance["rows"]:
+        if r["payment"].year != year:
+            owed.append({**r, "item": line[r["bill"].id]})
+    owed.sort(key=lambda r: r["payment"].paid, reverse=True)
+    settled.sort(key=lambda r: r["payment"].paid, reverse=True)
+    return {"to_pay": to_pay, "owed": owed, "settled": settled, "balance": balance,
+            "extras_paid": found.extras_paid(year)}  # fmt: skip
 
 
 @bp.post("/shared/add")
@@ -71,19 +90,18 @@ def add_shared():
             raise Problem("That can't be shared.")
         bill = found.share(db(), item, extra)
     save()
-    return back(bill=bill.id)
+    found.reload()
+    found.line_up(db())
+    line = db().scalar(select(BudgetItem.id).where(BudgetItem.shared_id == bill.id))
+    return back(bill=line, pay=None, at="name" if value == "new" else None)
 
 
-@bp.post("/shared/<bill_id>/<any(paid_by,care,provider,notes,share,extra):field>")
+@bp.post("/shared/<bill_id>/<any(paid_by,care,provider,notes,share):field>")
 def edit_shared(bill_id, field):
     found, value = _house(), request.form.get("value", "").strip()
     bill = _bill(found, bill_id)
-    if field == "extra":
-        found.set_extra(bill, value == "1")
-        save()
-        return back()
     if field in ("paid_by", "care"):
-        value = _one_of_us(value) if value or field == "paid_by" else None
+        value = one_of_us(value) if value or field == "paid_by" else None
     elif field == "share":
         field, value = "share_bp", _share_of_second(found) if value else None
     else:
@@ -102,12 +120,6 @@ def _bill(found, bill_id):
     return bill
 
 
-def _one_of_us(value):
-    if value not in ("1", "2"):
-        raise Problem("Choose one of you.")
-    return int(value)
-
-
 def _share_of_second(found):
     """Typed as my own share. None and all of it are allowed."""
     mine = 0 if request.form.get("value", "").strip(" %") == "0" else share()
@@ -117,32 +129,7 @@ def _share_of_second(found):
 # ── Extras ───────────────────────────────────────────────────────────────
 
 
-@bp.post("/shared/<bill_id>/paid/<int:year>")
-def paid(bill_id, year):
-    """Press a name to say who paid this time, and again to take it back."""
-    found = _house()
-    bill, who = _bill(found, bill_id), _one_of_us(request.form.get("value", ""))
-    writable(year)
-    if not bill.extra:
-        raise Problem("Only an extra bill has a payment of its own.")
-    now = found.payment(bill, year)
-    if now and now.who == who:
-        found.unpay(bill, now)
-    else:
-        found.pay(bill, year, who, money.today())
-    save()
-    return back()
-
-
-@bp.post("/shared/<bill_id>/earlier")
-def add_earlier(bill_id):
-    found = _house()
-    found.add_earlier(_bill(found, bill_id), money.today())
-    save()
-    return back()
-
-
-@bp.post("/shared/payment/<int:payment_id>/<any(who,settled,delete):field>")
+@bp.post("/shared/payment/<int:payment_id>/<any(who,settled):field>")
 def edit_payment(payment_id, field):
     found, value = _house(), request.form.get("value", "")
     bill, payment = next(
@@ -151,12 +138,8 @@ def edit_payment(payment_id, field):
     )
     if not payment:
         raise Problem("That's no longer here. Refresh the page.")
-    if field == "delete":
-        with undoable("Payment deleted"):
-            found.unpay(bill, payment)
-        return back()
     if field == "who":
-        payment.who = _one_of_us(value)
+        found.change_payer(bill, payment, one_of_us(value))
     else:
         found.settle(bill, payment, value == "1", money.today())
     save()

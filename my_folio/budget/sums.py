@@ -5,6 +5,7 @@ Everything is added up as yearly pence and divided by twelve once, at the end.
 """
 
 from datetime import date
+from typing import NamedTuple
 
 from sqlalchemy import select
 
@@ -13,6 +14,17 @@ from ..models import BudgetItem, Category, ItemPrice, Pot, PotMove, Renewal
 
 KINDS = {"need": "Needs", "want": "Wants", "saving": "Saving"}
 SOON = 60  # days
+LABEL = (25, 15)  # the room a name needs on the chart, in % of its width and height
+
+
+class Record(NamedTuple):
+    """A bill that was paid, renewed or not needed in one financial year."""
+
+    year: int
+    due: date | None  # the date it was for
+    paid: date
+    who: int | None = None  # who paid, for a shared bill
+    payment: object = None  # what is owed for it, for an extra
 
 
 class Budget:
@@ -35,12 +47,19 @@ class Budget:
         self.moves = {}
         for m in session.scalars(select(PotMove).order_by(PotMove.month)):
             self.moves.setdefault(m.pot_id, []).append(m)
-        self.ticks = {}  # the last renewal ticked off for each item
-        for r in session.scalars(select(Renewal).order_by(Renewal.due)):
-            self.ticks[r.item_id] = r
+        kept = {}
+        for t in session.scalars(select(Renewal).order_by(Renewal.due)):
+            kept.setdefault(t.item_id, []).append(t)
+        self.records = {}  # what has been paid or renewed, oldest first
         for i in self.items:
-            if i.bill and i.bill.id in house.ticks:
-                self.ticks[i.id] = house.ticks[i.bill.id]
+            if i.bill and i.bill.extra:
+                rows = [Record(p.year, p.due, p.paid, p.who, p) for p in house.payments[i.bill.id]]
+                self.records[i.id] = rows[::-1]
+            else:
+                ticks = house.renewals[i.bill.id] if i.bill else kept.get(i.id, [])
+                self.records[i.id] = [
+                    Record(year_of(t.due), t.due, t.ticked, getattr(t, "who", None)) for t in ticks
+                ]
         # Money in comes first, then what is taken off it.
         self.pay = sorted(
             (i for i in self.items if i.category_id is None), key=lambda i: i.kind == "out"
@@ -94,8 +113,9 @@ class Budget:
 
     def known(self, item, year):
         """False if this year's price is only the one before it, carried on."""
-        tick = self.ticks.get(item.id)
-        return year in self.prices[item.id] or bool(tick and price_year(item, tick.due) == year)
+        return year in self.prices[item.id] or any(
+            r.due and price_year(item, r.due) == year for r in self.records[item.id]
+        )
 
     def cost(self, item, year):
         """What of its price comes out of this budget: all of it, unless it's shared."""
@@ -117,10 +137,33 @@ class Budget:
             return item.due if begins <= item.due < money.year_begins(year + 1) else None
         return money.on_day(item.due, year if item.due.month >= 4 else year + 1)
 
+    def record(self, item, year):
+        """How a year's bill was dealt with, if it has been."""
+        return next((r for r in self.records[item.id] if r.year == year), None)
+
+    def covered(self, item, day):
+        """True if a yearly date comes just after a payment for the year before, as
+        when a renewal moves from late March to early April."""
+        last = self.record(item, year_of(day) - 1)
+        return bool(last and last.due and day != item.due and 0 < (day - last.due).days < 183)
+
+    def coming(self, item):
+        """When it is next due. A yearly bill comes round every year, so this is the
+        first date that hasn't been dealt with and hasn't gone by."""
+        due = item.due
+        if not (due and item.yearly):
+            return due
+        dealt = lambda d: self.record(item, year_of(d)) or self.covered(item, d)  # noqa: E731
+        if due < self.today and not dealt(due):
+            return due
+        first = min(due.year, self.today.year)
+        days = (money.on_day(due, y) for y in range(first, due.year + 50))
+        return next(d for d in days if d >= self.today and not dealt(d))
+
     def awaiting(self, item):
         """A contract that was renewed and hasn't been given its new end date."""
-        tick = self.ticks.get(item.id)
-        return bool(tick and not item.yearly and item.due == tick.due)
+        last = self.records[item.id][-1:]
+        return bool(item.due and not item.yearly and last and last[0].due == item.due)
 
     # ── The whole year ───────────────────────────────────────────────────
 
@@ -194,40 +237,78 @@ class Budget:
 
     def renewals(self, year):
         rows = [(self.due(i, year), i) for i in self.items]
-        return sorted(((d, i) for d, i in rows if d), key=lambda r: r[0])
+        rows = [(d, i) for d, i in rows if d and not (i.yearly and self.covered(i, d))]
+        return sorted(rows, key=lambda r: r[0])
 
-    def to_renew(self):
-        """Every item with a date, once, by what there is to do about it."""
-        groups = {"Overdue": [], "Soon": [], "Later": [], "Done": []}
-        for item in self.items:
-            if not item.due:
-                continue
-            tick, days = self.ticks.get(item.id), (item.due - self.today).days
-            waiting = self.awaiting(item)
-            if waiting or (tick and days > SOON):
-                group = "Done"
-            else:
-                group = "Overdue" if days < 0 else "Soon" if days <= SOON else "Later"
-            done = tick if group == "Done" else None
-            year = price_year(item, done.due if done else item.due)
-            known, last = self.known(item, year), self.price(item, year - 1)
-            price = self.price(item, year)
-            groups[group].append({
-                "item": item, "group": group, "days": days, "ticked": done and done.ticked,
-                "who": getattr(done, "who", None), "waiting": waiting,
-                "year": year, "price": price, "last": last, "known": known,
-                "change": price - last if known and None not in (price, last) else None,
-            })  # fmt: skip
-        for name, rows in groups.items():
-            rows.sort(key=lambda r: r["ticked"] or r["item"].due, reverse=name == "Done")
+    def in_year(self, item, year):
+        """What there is to do, or was done, about one item in a financial year. A
+        contract can have more than one, and one that isn't due then has none."""
+        extra = item.bill and item.bill.extra
+        done = [self._row(item, year, r) for r in self.records[item.id] if r.year == year]
+        if done and (item.yearly or extra):
+            return done
+        day = self.due(item, year)
+        if self.awaiting(item) or (day and item.yearly and self.covered(item, day)):
+            return done
+        if not day and not extra:
+            return done
+        # An earlier year is only asked about if there was a price for it.
+        if year < self.now and self.price(item, year) is None:
+            return done
+        return [*done, self._row(item, year, None, day)]
+
+    def _row(self, item, year, record, day=None):
+        costs = price_year(item, day) if day else year
+        row = {"item": item, "year": year, "record": record, "due": day, "costs": costs}
+        if record:
+            skipped = self.prices[item.id].get(year) == 0 and (item.yearly or record.payment)
+            waiting = self.awaiting(item) and record == self.records[item.id][-1]
+            return row | {"group": "Done", "due": record.due, "days": None, "missed": False,
+                          "skipped": bool(skipped), "waiting": waiting}  # fmt: skip
+        days = day and (day - self.today).days
+        missed = bool(day and days < 0 and item.due and day < item.due)
+        if missed and year < self.now:
+            group = "Unrecorded"
+        elif day:
+            group = "Overdue" if days < 0 else "Soon" if days <= SOON else "Later"
+        else:
+            group = "Undated"
+        return row | {"group": group, "days": days, "missed": missed}
+
+    def year_rows(self, items, year):
+        """A year's rows, with anything still waiting from the years before it."""
+        rows = [r for i in items for r in self.in_year(i, year)]
+        if year == self.now:
+            for i in items:
+                if i.due and i.due < money.year_begins(year) and not self.awaiting(i):
+                    rows += [r for r in self.in_year(i, year_of(i.due)) if not r["record"]]
+        return sorted(rows, key=lambda r: (not r["due"], r["due"] or self.today))
+
+    def to_renew(self, year=None):
+        """A year's dated bills and contracts, by what there is to do about them."""
+        groups = {k: [] for k in ("Overdue", "Soon", "Later", "Unrecorded", "Done")}
+        for row in self.year_rows([i for i in self.items if i.category_id], year or self.now):
+            if row["due"]:
+                groups[row["group"]].append(row)
+        groups["Done"].reverse()
         return groups
+
+    def history(self, item, year):
+        """The year after, this one, and those before with a price or a payment."""
+        year = max(year, self.now)
+        years = {year + 1, year, *self.prices[item.id], *(r.year for r in self.records[item.id])}
+        return [
+            {"year": y, "price": self.price(item, y), "known": y in self.prices[item.id],
+             "rows": self.in_year(item, y) if item.category_id else []}
+            for y in sorted(years, reverse=True) if y <= year + 1
+        ]  # fmt: skip
 
     def coming_up(self, days=300, most=8):
         """Bills and contracts that are overdue or renew in the months ahead."""
         out = []
         for i in sorted((i for i in self.items if i.due), key=lambda i: i.due):
             if (i.due - self.today).days <= days and not self.awaiting(i):
-                year = money.year_start(money.this_month(i.due))
+                year = year_of(i.due)
                 out.append({"day": i.due, "item": i, "price": self.price(i, year)})
         return out[:most]
 
@@ -246,29 +327,16 @@ class Budget:
         if not bills:
             return None
         whole = left = sum(p for *_, p in bills)
-        down = lambda v: round(95 - 73 * v / whole, 2)  # noqa: E731
-        line, drops, taken = f"M0 {down(left)}", [], []
-        levels = [(0, down(left))]  # where the line has been, for the labels
+        down = lambda v: round(95 - 62 * v / whole, 2)  # noqa: E731
+        line, drops, levels = f"M0 {down(left)}", [], [(0, down(left))]
         for d, item, price in bills:
             x, before = across(d), down(left)
             left -= price
-            after = down(left)
-            line += f" L{x} {before} L{x} {after}"
-            # Each label sits by its drop, moved up if another is in the way.
-            to_right = x <= 62
-            span = (x, x + 23) if to_right else (x - 23, x)
-            under = [y for start, y in levels if start <= span[0]][-1]
-            top = (after if to_right else under) - 2
-            levels.append((x, after))
-            for low, high, t in taken:
-                if low < span[1] and span[0] < high and abs(t - top) < 15:
-                    top = t - 15
-            taken.append((*span, top))
-            drops.append(
-                {"day": d, "item": item, "price": price, "known": self.known(item, year),
-                 "right": to_right, "x": x if to_right else round(100 - x, 2),
-                 "top": round(top, 2)}
-            )  # fmt: skip
+            line += f" L{x} {before} L{x} {down(left)}"
+            levels.append((x, down(left)))
+            drops.append({"day": d, "item": item, "price": price, "x": x,
+                          "known": self.known(item, year), "label": None})  # fmt: skip
+        _label(drops, levels)
         line += f" L100 {down(left)}"
         return {
             "line": line,
@@ -324,6 +392,28 @@ class Budget:
             "moved": waiting[0].month if waiting else None,
             "latest": month == latest,
         }
+
+
+def _label(drops, levels):
+    """Put a name by as many drops as there is room for, the biggest first. Each sits
+    just above the line, or one row higher if another is in the way."""
+    taken = []
+    for d in sorted(drops, key=lambda d: -d["price"]):
+        x, right = d["x"], d["x"] <= 74
+        start, end = (x, x + LABEL[0]) if right else (x - LABEL[0], x)
+        level = [y for at, y in levels if at <= start][-1] - 2
+        for top in (level, level - LABEL[1]):
+            if top >= LABEL[1] and not any(
+                a < end and start < b and abs(t - top) < LABEL[1] for a, b, t in taken
+            ):
+                taken.append((start, end, top))
+                at = x if right else round(100 - x, 2)
+                d["label"] = {"right": right, "x": at, "top": round(top, 2)}
+                break
+
+
+def year_of(day):
+    return money.year_start(money.this_month(day))
 
 
 def price_year(item, due):

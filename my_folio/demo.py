@@ -2,7 +2,7 @@
 
 import math
 import threading
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -122,6 +122,7 @@ PAY = [("Salary", 3700, 3900), ("Pension", 185, 195), ("Income tax", 494, 531.50
        ("National Insurance", 196.60, 212.60)]  # fmt: skip
 
 # category, pot: name, kind, every, £ from April 2025, from April 2026, renews
+LATE = "late"  # due 12 days ago, and nothing recorded for it
 BUDGET = {
     ("Mortgage", None): [("My half of the mortgage", "need", "m", 540, None, "2027-09-30")],
     ("Essential bills", "Bills"): [
@@ -140,6 +141,7 @@ BUDGET = {
         ("Holidays", "want", "y", 800, None, None), ("Christmas", "want", "y", 300, None, None),
         ("Dentist", "need", "y", 100, None, None),
         ("Car service and MOT", "need", "y", 240, 260, "2025-09-22"),
+        ("Car tax", "need", "y", 190, 195, LATE),
     ],
     ("Subscriptions", "Bills"): [
         ("Music", "want", "m", 11.99, None, None),
@@ -154,7 +156,7 @@ BUDGET = {
 POTS = {"Bills": {12: 180}, "Yearly costs": {7: 450, 9: 130, 12: 300}}
 
 SHARED = ("Gas and electricity", "Council tax", "Broadband", "Home insurance")
-EXTRAS = ("Car insurance", "Car service and MOT", "Breakdown cover")
+EXTRAS = ("Car insurance", "Car service and MOT", "Breakdown cover", "Car tax")
 
 TARGETS = {"Operational": 4000, "1. Security": 18000, "3. Goals": 30000, "5. Freedom": 400000}
 
@@ -191,12 +193,13 @@ def _budget(session, accounts, today):
         if pot:
             categories[category].pot_id = pots[pot].id
         for i, (name, kind, every, *pounds, due) in enumerate(items):
+            due = today - timedelta(days=12) if due == LATE else due and date.fromisoformat(due)
             item = BudgetItem(
                 category_id=categories[category].id, name=name, kind=kind, yearly=every == "y",
-                due=date.fromisoformat(due) if due else None, position=i,
+                due=due, position=i,
             )  # fmt: skip
             priced(item, *pounds)
-            if item.yearly and item.due and item.due < today:
+            if item.yearly and due and due < today and items[i][-1] != LATE:
                 item.due = next_after(item.due, today)
                 last = money.on_day(item.due, item.due.year - 1)
                 session.add(Renewal(item_id=item.id, due=last, ticked=last))
@@ -348,13 +351,13 @@ def _share(session, person):
         bills["Breakdown cover"].care = 2
         car = bills["Car insurance"]
         car.share_bp = 40_00
-        house.add_earlier(car, money.today())
+        before = money.on_day(car.due, year - 1)
+        house.pay(car, year - 1, 2, before, settled=before)
         s.commit()
         house.reload()
-        house.payments[car.id][-1].who = 2
         house.share_again(year)
         if service := house.payment(bills["Car service and MOT"], year):
-            service.who = house.ticks[service.bill_id].who = 2
+            house.change_payer(bills["Car service and MOT"], service, 2)
         s.commit()
         house.reload()
         house.line_up(session)

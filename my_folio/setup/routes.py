@@ -21,6 +21,7 @@ from ..models import (
     Unit,
 )
 from ..problem import Problem
+from ..savings.sums import Savings
 from ..web import back, get, last_place, move_up, share, text, undoable
 
 bp = Blueprint("setup", __name__, url_prefix="/setup")
@@ -48,23 +49,50 @@ def page():
 
     book = Book(db())
     closed = [a for a in book.accounts if a.holdings and all(h.sold_month for h in a.holdings)]
+    context = {
+        "providers": _in_order(Provider),
+        "types": _in_order(AccountType),
+        "classes": _in_order(AssetClass),
+        "units": _in_order(Unit),
+    } | account_card(book)
     return render_template(
         "setup.html",
+        **context,
         accounts=[a for a in book.accounts if a not in closed],
         closed=closed,
-        recorded={h.id for h in book.holdings if book.amounts[h.id]},
-        shows_holdings=shows_holdings,
-        opened=request.args.get("open", type=int),
-        providers=_in_order(Provider),
-        types=_in_order(AccountType),
-        classes=_in_order(AssetClass),
         taxes=_in_order(TaxStatus),
-        units=_in_order(Unit),
         categories=_in_order(InvestmentCategory),
         regions=_in_order(Region),
         used=_used(),
         home=card(),
     )
+
+
+def account_card(book, savings=None, year=None):
+    """What the card that opens over the page needs, if one is open."""
+    wanted = request.args.get("account", type=int)
+    account = next((a for a in book.accounts if a.id == wanted), None)
+    context = {"card": account, "shows_holdings": shows_holdings}
+    if not account:
+        return context
+    savings = savings or Savings(db(), book)
+    year = savings.now if year is None else year
+    saver = account in savings.accounts
+    return context | {
+        "at": request.args.get("at"),
+        "first": account is book.accounts[0],
+        "recorded": {h.id for h in book.holdings if book.amounts[h.id]},
+        "saver": saver,
+        "added": saver and account.type.page != "savings",
+        "owed": account.type.page == "cards",
+        "rate": savings.rate(account, savings.month_for(year)),
+        "rate_year": year,
+        "now": savings.now,
+        "providers": _in_order(Provider),
+        "types": _in_order(AccountType),
+        "classes": _in_order(AssetClass),
+        "units": _in_order(Unit),
+    }
 
 
 def _used():
@@ -109,7 +137,7 @@ def add_account():
         account.holdings.append(Holding(name=account.name))
     db().add(account)
     db().commit()
-    return back(open=account.id) if kind.has_holdings else back()
+    return back(account=account.id) if kind.has_holdings else back()
 
 
 @bp.post("/account/<int:account_id>/<any(name,provider,type,share):field>")
@@ -128,7 +156,7 @@ def edit_account(account_id, field):
     else:
         account.share_bp = share()
     db().commit()
-    return back()
+    return back(at=None)
 
 
 @bp.post("/account/<int:account_id>/up")
@@ -148,7 +176,7 @@ def close_account(account_id):
         for h in account.holdings:
             if not h.sold_month:
                 sell(h, month)
-    return back()
+    return back(account=None, at=None)
 
 
 @bp.post("/account/<int:account_id>/reopen")
@@ -167,7 +195,7 @@ def delete_account(account_id):
     account = get(Account, account_id)
     with undoable(f"{account.name} deleted"):
         db().delete(account)
-    return back()
+    return back(account=None, at=None)
 
 
 # ── Holdings ─────────────────────────────────────────────────────────────

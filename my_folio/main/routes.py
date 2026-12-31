@@ -2,9 +2,8 @@ from flask import Blueprint, g, render_template, request, url_for
 
 from .. import backups, money, web
 from ..book import Book, Plan, asset_class
-from ..budget.sums import Budget
+from ..budget.routes import mine
 from ..db import db
-from ..household import house
 from ..investments.sums import Isa
 from ..models import Account
 from ..savings.sums import ending
@@ -81,8 +80,8 @@ def _coming(book, most=8):
     rows = [
         {"day": c["day"], "text": f"{c['item'].name} renews", "price": c["price"],
          "monthly": not c["item"].yearly, "soon": c["day"] < today,
-         "url": url_for("budget.renewals")}
-        for c in Budget(db(), house=house()).coming_up()
+         "url": url_for("budget.renewals", bill=c["item"].id)}
+        for c in mine().coming_up()
     ]  # fmt: skip
     for a in ending(book.accounts, today):
         card = a.type.page == "cards"
@@ -90,7 +89,7 @@ def _coming(book, most=8):
             {"day": a.ends, "text": f"{a.name} {'0% ends' if card else 'matures'}",
              "price": abs(book.account_value(a, book.latest)), "monthly": False,
              "soon": card and (a.ends - today).days < 90,
-             "url": url_for("cards.page" if card else "savings.page")}
+             "url": url_for("cards.page" if card else "savings.page", account=a.id)}
         )  # fmt: skip
     return sorted(rows, key=lambda r: r["day"])[:most]
 

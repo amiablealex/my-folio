@@ -228,7 +228,8 @@ def test_adding_a_card(pages, saver):
         assert card.type.name == "0% card" and len(card.holdings) == 1
         a = card.id
     pages.save(f"/cards/{a}/limit", "4,000")
-    assert 'value="4,000"' in pages.get("/cards").text
+    assert 'value="4,000"' in pages.get(f"/cards?account={a}").text
+    assert "£4,000" in pages.get("/cards").text
     pages.save(f"/cards/{a}/limit", "")
     with pages.db() as s:
         assert s.get(Account, a).card_limit is None

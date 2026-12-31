@@ -1,5 +1,38 @@
 # Changes
 
+## 0.14.0
+
+- Tap a bill anywhere to open its card. Its details are at the top, then a line for
+  each financial year: the price, when it was due and when it was paid.
+- The same kind of card opens for income, categories, pots, accounts and holdings,
+  so the pages themselves are lists to read rather than forms.
+- Renewals goes by financial year, with arrows. Whatever is dealt with this year is
+  under Done, and is waiting again on next year's page.
+- Paying a bill asks for the day it was paid, which can be corrected later. If
+  several bills went by before you started recording, they can be marked together.
+- A bill that has gone by is shown in red, with **Mark as paid** and **Not needed**.
+- Household regulars show what each bill comes to a month, whoever splits it, next
+  to its full price.
+- A payment made well before its next date now counts for the year it was made in.
+  Those already recorded are moved once, when this version first opens your data.
+- Prices can be planned a year beyond the page you are on.
+- Bank pots names as many bills on the chart as fit. The rest show when pointed at.
+
+## 0.13.0
+
+- One way to record a payment, on Renewals and Shared. **Mark as paid** asks who
+  paid, how much, and when it's next due. What is likely is filled in, and nothing
+  changes until you save.
+- A yearly bill is due once in every financial year, so its date can no longer jump
+  over a year that hasn't been paid. A bill can also be marked as not due this year.
+- Renewals and Shared put what needs doing first. Paid and settled bills are quiet,
+  and the coloured labels are gone.
+- One panel for each bill, opened by its name: this and next year's price, the day
+  and month it renews, whether it's shared, the split and earlier payments.
+- Monthly is for the plan. For a shared bill it shows the full price, your part of
+  it, and what that is a month. A bill that is shared or has a date is a link to
+  Shared or Renewals, where it can be changed.
+
 ## 0.12.0
 
 - The Shared page has two lists. The flat amount counts towards **Household

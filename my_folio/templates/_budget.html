@@ -2,22 +2,37 @@
 {# The heading shared by the three budget pages. #}
 {% macro head(view, year, before, after) %}
 <div class="row btw pg"><div class="row"><h1>Budget</h1><div class="seg" role="group" aria-label="View">{% for key, name in (("page", "Monthly"), ("pots", "Bank pots"), ("renewals", "Renewals"), ("shared", "Shared")) %}<a href="{{ url_for('budget.' ~ key, year=year) }}"{% if key == view %} class="on" aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</div></div>
-<div class="row nw">{% if view != "renewals" %}{{ ui.step(before and url_for("budget." ~ view, year=before), True, "Previous year") }}<span class="b n">{{ year|year_name }}</span>{{ ui.step(after and url_for("budget." ~ view, year=after), False, "Next year") }}{% endif %}{{ ui.eye() }}</div></div>
+<div class="row nw">{{ ui.step(before and url_for("budget." ~ view, year=before), True, "Previous year") }}<span class="b n">{{ year|year_name }}</span>{{ ui.step(after and url_for("budget." ~ view, year=after), False, "Next year") }}{{ ui.eye() }}</div></div>
 {% endmacro %}
 
 {# This year's price. A price carried on from an earlier year is the hint. #}
 {% macro price(id, item, year, known, value, cls="") %}{{ ui.save(id ~ "-" ~ item.id, url_for("budget.price", item_id=item.id, year=year), value|box, item.name ~ " amount", cls="num amount " ~ cls ~ ("" if known else " est"), hint="0", extra='inputmode="decimal"') }}{% endmacro %}
 
-{% macro often(item) %}<button class="btn" type="button" data-post="{{ url_for('budget.edit_item', item_id=item.id, field='often') }}" value="{{ 'month' if item.yearly else 'year' }}" aria-label="{{ item.name }}: {{ 'yearly, change to monthly' if item.yearly else 'monthly, change to yearly' }}">{{ "/y" if item.yearly else "/m" }}</button>{% endmacro %}
-
-{% macro due(item, day, cls="", whole=False) %}<input type="date" class="in {{ cls }}{{ '' if day else ' em' }}" id="due-{{ item.id }}" data-save="{{ url_for('budget.edit_item', item_id=item.id, field='due') }}"{{ ' data-whole' if whole }} value="{{ day or '' }}" min="2000-01-01" max="2100-12-31" aria-label="{{ item.name }} renewal date" title="Renewal date, if it has one">{% endmacro %}
-
 {% macro people() %}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.2 3.2 0 100-6.4A3.2 3.2 0 009 11zM2.8 19.5c.4-3.6 2.8-5.6 6.2-5.6s5.8 2 6.2 5.6M15.6 4.9a3.2 3.2 0 010 5.9M17.6 14.4c2 .7 3.3 2.4 3.6 5.1"/></svg>{% endmacro %}
 
-{# The two-person button: shared or not. #}
-{% macro share(item, name) %}{% set on = item.bill is not none %}<button class="sh{{ ' on' if on }}" type="button" data-post="{{ url_for('budget.share', item_id=item.id) }}" value="{{ '0' if on else '1' }}" aria-pressed="{{ 'true' if on else 'false' }}" aria-label="{{ item.name }}: shared with {{ name }}" title="{{ 'Shared with ' ~ name if on else 'Share with ' ~ name }}">{{ people() }}</button>{% endmacro %}
+{# A bill's name, which opens its card. #}
+{% macro name(i) %}{{ ui.open("name-%d"|format(i.id), i.name, bill=i.id, pay=None) }}{% endmacro %}
 
-{# How long until it renews, or when it was ticked off. #}
-{% macro away(r) %}{% if r.ticked %}<span class="ok b">✓ {{ r.ticked|short_day }}</span>{% if r.who %}<span class="soft s">, by {{ budget.house.name(r.who, "me") }}</span>{% endif %}{% if r.waiting %} <span class="pill soon">New date?</span>{% endif %}{% else %}<span class="pill{{ ' late' if r.days < 0 else ' soon' if r.group == 'Soon' }}">{% if r.days %}{{ r.days|abs }} day{{ "" if r.days|abs == 1 else "s" }}{{ " ago" if r.days < 0 }}{% else %}today{% endif %}</span>{% endif %}{% endmacro %}
+{# A day, with its year only when that isn't this one. #}
+{% macro on(day) %}{{ day|short_day }}{% if day.year != budget.today.year %} {{ day.year }}{% endif %}{% endmacro %}
 
-{% macro remove(item) %}<button class="btn x" type="button" data-post="{{ url_for('budget.delete_item', item_id=item.id) }}" aria-label="Delete {{ item.name }}" title="{{ "Deletes it for both of you" if item.bill else "Deletes it from every year" }}">×</button>{% endmacro %}
+{# How far off it is, once that matters. #}
+{% macro soon(days) %}{% if days < 0 %}{{ -days }} day{{ "s" if days < -1 }} late{% elif days < 2 %}{{ "tomorrow" if days else "today" }}{% elif days <= 60 %}in {{ days }} days{% endif %}{% endmacro %}
+
+{% macro full(i, y) %}<span class="r fp">{{ ui.private("£" ~ (budget.price(i, y) or 0)|box) }}<span class="soft s"> {{ "/y" if i.yearly else "/m" }}</span></span>{% endmacro %}
+
+{# Two shares as a thin line. #}
+{% macro line(mine) %}<span class="sl" aria-hidden="true">{% if mine %}<i class="me" style="width:{{ mine }}%"></i>{% endif %}{% if mine < 100 %}<i class="pa" style="width:{{ 100 - mine }}%"></i>{% endif %}</span>{% endmacro %}
+
+{% macro care(i) %}{% if i.bill and i.bill.care %}<span class="soft s cr">{{ house.name(i.bill.care, "I") }}{{ "'m" if i.bill.care == house.me else " is" }} on it</span>{% endif %}{% endmacro %}
+
+{# When something is due, or how it was dealt with. #}
+{% macro when(r) %}{% set i = r.item %}{% if r.record %}{% if r.skipped %}Not needed{% else %}✓ {{ on(r.record.paid) }}{% if r.record.payment %} · {{ house.name(r.record.who) }}{% endif %}{% endif %}{% if r.waiting %} · no new end date{% endif %}{% elif r.due %}<span class="dy">{{ on(r.due) }}</span> <span class="{{ 'hot' if r.group == 'Overdue' else 'soft' }}">{{ "not recorded" if r.group == "Unrecorded" else soon(r.days) }}</span>{% endif %}{% endmacro %}
+
+{# What can be done about it: pay it, or say it isn't needed. #}
+{% macro acts(r) %}{% set i = r.item %}{% set once = i.yearly or (i.bill and i.bill.extra) %}<a class="btn {{ 'go' if r.group in ('Overdue', 'Soon') else 'x' }}" data-swap href="{{ here(bill=i.id, pay=r.year) }}">{{ "Mark as paid" if once else "Renew" }}</a>{% if once and r.group == "Overdue" %}<button class="btn x" type="button" data-post="{{ url_for('budget.pay', item_id=i.id) }}" data-more="year={{ r.year }}&amp;skip=1" value="">Not needed</button>{% endif %}{% endmacro %}
+
+{# My share, typed, with theirs beside it. #}
+{% macro split_box(id, url, bp, usual) %}<span class="row nw gap5 spb"><label for="{{ id }}">{{ house.name(house.me) }}</label>{{ ui.save(id, url, mine_box(bp), "My share", cls="num w46", hint=mine_box(usual), extra='inputmode="decimal"') }}<span class="soft">%</span><span class="soft" id="{{ id }}-rest" data-part>{{ house.name(house.other) }} {{ ((10000 - mine_of(usual if bp is none else bp)) / 100)|pc }}</span></span>{% endmacro %}
+
+{% macro owes(w, pence) %}{{ house.name(w, "I") }} owe{{ "s" if w == house.other }} {{ house.name(3 - w, "me") }} <b>{{ ui.private("£" ~ pence|box) }}</b>{% endmacro %}

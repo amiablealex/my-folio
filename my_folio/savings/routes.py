@@ -6,6 +6,7 @@ from ..book import Book
 from ..db import db
 from ..models import Account, AccountType, Holding, Rate
 from ..problem import Problem
+from ..setup.routes import account_card
 from ..web import back, day, get, last_place, undoable
 from .sums import Cards, Savings
 
@@ -20,6 +21,7 @@ def page():
     savings = Savings(db(), Book(db()))
     asked = request.args.get("year", type=int)
     year = asked if asked in savings.years else savings.now
+    context = {"now": savings.now, **account_card(savings.book, savings, year)}
     return render_template(
         "savings.html",
         year=year,
@@ -27,7 +29,7 @@ def page():
         after=year + 1 if year + 1 in savings.years else None,
         month=savings.book.latest or savings.book.now,
         others=savings.others,
-        now=savings.now,
+        **context,
         **savings.year(year),
     )
 
@@ -73,7 +75,7 @@ def add():
     if not db().get(Rate, (account.id, month)):
         db().add(Rate(account_id=account.id, month=month, bp=0))
         db().commit()
-    return back()
+    return back(account=account.id)
 
 
 @bp.post("/<int:account_id>/remove")
@@ -83,7 +85,7 @@ def remove(account_id):
         for r in db().scalars(select(Rate).where(Rate.account_id == account.id)):
             db().delete(r)
         account.matched = False
-    return back()
+    return back(account=None, at=None)
 
 
 # ── 0% cards ─────────────────────────────────────────────────────────────
@@ -91,7 +93,9 @@ def remove(account_id):
 
 @cards_bp.get("")
 def page():  # noqa: F811
-    return render_template("cards.html", cards=Cards(Savings(db(), Book(db()))))
+    savings = Savings(db(), Book(db()))
+    context = account_card(savings.book, savings)
+    return render_template("cards.html", cards=Cards(savings), **context)
 
 
 @cards_bp.post("/card")
@@ -106,7 +110,7 @@ def add_card():
     account.holdings.append(Holding(name=name))
     db().add(account)
     db().commit()
-    return back()
+    return back(account=account.id, at="name")
 
 
 @cards_bp.post("/<int:account_id>/limit")

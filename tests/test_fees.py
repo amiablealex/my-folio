@@ -293,7 +293,7 @@ def test_editing_a_split(pages, invest):
     assert split(pages, two) == {}
     invest.set(one, f"region/{japan}", "101", ok=False)
     invest.set(one, "split", "Moon tracker", ok=False)
-    page = pages.get(f"/investments/holdings?open={one}").text
+    page = pages.get(f"/investments/holdings?holding={one}").text
     assert "Fill in from" in page and 'value="12.50"' in page
     assert "Fill in from" not in pages.get("/investments/holdings").text
 

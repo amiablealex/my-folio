@@ -37,6 +37,12 @@ const dress = () => {
     b.setAttribute("aria-pressed", hidden);
     b.title = hidden ? "Show amounts" : "Hide amounts";
   });
+  const card = main && $("dialog", main);
+  if (!card || card.open) return;
+  card.showModal();
+  card.focus({ preventScroll: true }); // not its first box, which would open the keyboard
+  card.append($("#toasts")); // the page behind can't be reached while it is open
+  $("[data-here]", card)?.scrollIntoView({ block: "center" });
 };
 addEventListener("pagehide", () => { uncovered = false; dress(); });
 
@@ -53,10 +59,15 @@ const replaceAll = (next, { focus, added } = {}) => {
   const open = Object.fromEntries($$("details[id]", main).map((d) => [d.id, d.open]));
   const across = $$(".scroll", main).map((e) => [e.scrollLeft, e.scrollTop]);
   const down = scrollY;
+  const card = $("dialog", main), sheet = card && $(".sheet", card).scrollTop;
+  body.append($("#toasts"));
   main.replaceChildren(...$("#main", next).childNodes);
   $$("details[id]", main).forEach((d) => { if (d.id in open) d.open = open[d.id]; });
   $$(".scroll", main).forEach((e, i) => { if (across[i]) [e.scrollLeft, e.scrollTop] = across[i]; });
+  const same = card && $(`dialog[id="${card.id}"]`, main);
+  same?.classList.add("still"); // it was open already, so it doesn't slide in again
   dress();
+  if (same && !$("[data-here]", same)) $(".sheet", same).scrollTop = sheet;
   const target = $("[data-focus]", main) || (id && document.getElementById(id)) ||
     (link && $$("a[data-swap]", main).find((a) => a.getAttribute("href") === link));
   target?.focus({ preventScroll: true });
@@ -117,11 +128,31 @@ const send = (url, data, how = {}) => (queue = queue.then(async () => {
   $("#toasts").replaceChildren(...$("#toasts", next).childNodes);
   settle();
   $(".nav").replaceChildren(...$(".nav", next).childNodes);
+  const card = main && $("dialog", main);
   if (how.box && shape(next) === shape(main) && !("whole" in how.box.dataset)) replaceParts(next);
   else replaceAll(next, how);
-  history.replaceState(null, "", r.url);
+  // Opening a card is a step the phone's back button can undo.
+  const opened = !card && $("dialog", main);
+  if (opened && !how.popped) history.pushState({ card: true }, "", r.url);
+  else history.replaceState(history.state, "", r.url);
   return true;
 }).catch(() => { location.reload(); }));
+
+// ── Closing a card ──────────────────────────────────────────────────────
+let opener; // the name that was pressed, to go back to
+addEventListener("popstate", () => send(location.href, null, { popped: true, focus: opener }));
+const shut = () => {
+  document.activeElement?.blur(); // a box being typed in is saved first
+  const link = $("[data-shut]", main);
+  if (!link) return;
+  queue.then(() => { if (history.state?.card) history.back(); else send(link.href); });
+};
+document.addEventListener("cancel", (e) => {
+  if (e.target.matches("dialog")) { e.preventDefault(); shut(); }
+}, true);
+document.addEventListener("close", (e) => { if (e.target.isConnected) shut(); }, true);
+let pressed;
+document.addEventListener("pointerdown", (e) => { pressed = e.target; });
 
 // ── Boxes that save themselves ──────────────────────────────────────────
 document.addEventListener("input", (e) => {
@@ -170,13 +201,20 @@ document.addEventListener("submit", async (e) => {
   const form = e.target.closest("form[data-form]");
   if (!form) return;
   e.preventDefault();
-  await send(form.dataset.form, new FormData(form), { focus: $("input", form).id });
+  const data = new FormData(form);
+  if (e.submitter?.name) data.set(e.submitter.name, e.submitter.value);
+  await send(form.dataset.form, data, { focus: $("input", form).id });
 });
 
 document.addEventListener("click", (e) => {
   const on = (s) => e.target.closest(s);
   let hit;
-  if ((hit = on("[data-post]"))) {
+  if (on("[data-shut]")) {
+    e.preventDefault();
+    shut();
+  } else if (e.target.matches("dialog")) { // beside the card
+    if (pressed === e.target) shut();
+  } else if ((hit = on("[data-post]"))) {
     const data = new FormData();
     new URLSearchParams(hit.dataset.more).forEach((v, k) => data.append(k, v));
     data.set("value", hit.value);
@@ -184,6 +222,7 @@ document.addEventListener("click", (e) => {
   } else if ((hit = on("a[data-swap]"))) {
     if (e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
+    if (hit.matches(".bn")) opener = hit.id;
     send(hit.href);
   } else if ((hit = on("[data-cover], [data-figure]"))) {
     uncovered = hit.matches("[data-cover]");
@@ -206,8 +245,10 @@ document.addEventListener("click", (e) => {
 const phone = matchMedia("(max-width: 720px)").matches;
 $$(".acc, .fold").forEach((d) => {
   const wanted = !!location.hash && d.closest("section")?.id === location.hash.slice(1);
-  if (phone) d.open = wanted;
+  const opened = d.querySelector("[aria-expanded=true]");
+  if (phone) d.open = wanted || !!opened;
   if (wanted) d.scrollIntoView();
+  else if (phone && location.hash) opened?.scrollIntoView();
 });
 if (!phone) $$(".fold > summary").forEach((s) => (s.tabIndex = -1));
 dress();

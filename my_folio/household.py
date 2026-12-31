@@ -33,7 +33,7 @@ from .vault import WrongSecret, _lock_key, _unlock_key, check_name, swap_in, wri
 
 log = logging.getLogger(__name__)
 
-SCHEMA = 2
+SCHEMA = 3
 FLAT = "flat"  # the line in each budget for a flat amount paid across
 METHODS = {"flat": "Flat amount", "split": "Share per bill"}
 # Taken after a person's own lock, never before it.
@@ -202,20 +202,49 @@ def update(home):
         if not behind(home):
             return
         with closing(database.connect(home.path, home.key)) as c:
-            c.isolation_level = None
-            c.execute("BEGIN IMMEDIATE")
-            c.execute("ALTER TABLE bills ADD COLUMN extra BOOLEAN NOT NULL DEFAULT 0")
-            c.execute(str(CreateTable(Payment.__table__).compile(home.engine)))
-            c.execute("PRAGMA user_version = 2")
-            c.execute("COMMIT")
-        with home.session() as s:
-            # With a flat amount, what the second person paid direct was an extra.
-            newest = s.scalar(select(Terms).order_by(Terms.year.desc()))
-            if newest and newest.method == "flat":
-                for bill in s.scalars(select(Bill).where(Bill.paid_by == 2)):
-                    bill.extra = True
-                    _from_ticks(s, bill, newest.usual_bp, who=2)
-            s.commit()
+            version = c.execute("PRAGMA user_version").fetchone()[0]
+        if version < 2:
+            _add_extras(home)
+        _payments_by_year(home)
+
+
+def _payments_by_year(home):
+    """Extras had a year of their own already, so only regular bills are moved."""
+    with closing(database.connect(home.path, home.key)) as c:
+        c.isolation_level = None
+        c.execute("BEGIN IMMEDIATE")
+        rows = c.execute(
+            "SELECT r.bill_id, r.due, r.ticked FROM bill_renewals r JOIN bills b"
+            " ON b.id = r.bill_id LEFT JOIN bill_prices p ON p.bill_id = b.id AND p.pence = 0"
+            " AND p.year = CAST(strftime('%Y', r.due, '-3 months') AS INTEGER)"
+            " WHERE b.yearly AND NOT b.extra AND p.pence IS NULL"
+        ).fetchall()
+        dated = [(bill, *map(date.fromisoformat, days)) for bill, *days in rows]
+        for bill, old, new in money.paid_a_year_early(dated):
+            c.execute(
+                "UPDATE bill_renewals SET due = ? WHERE bill_id = ? AND due = ?",
+                (new.isoformat(), bill, old.isoformat()),
+            )
+        c.execute("PRAGMA user_version = 3")
+        c.execute("COMMIT")
+
+
+def _add_extras(home):
+    with closing(database.connect(home.path, home.key)) as c:
+        c.isolation_level = None
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("ALTER TABLE bills ADD COLUMN extra BOOLEAN NOT NULL DEFAULT 0")
+        c.execute(str(CreateTable(Payment.__table__).compile(home.engine)))
+        c.execute("PRAGMA user_version = 2")
+        c.execute("COMMIT")
+    with home.session() as s:
+        # With a flat amount, what the second person paid direct was an extra.
+        newest = s.scalar(select(Terms).order_by(Terms.year.desc()))
+        if newest and newest.method == "flat":
+            for bill in s.scalars(select(Bill).where(Bill.paid_by == 2)):
+                bill.extra = True
+                _from_ticks(s, bill, newest.usual_bp, who=2)
+        s.commit()
 
 
 def _from_ticks(s, bill, share_bp, who=None):
@@ -409,9 +438,9 @@ class House:
         self.prices = {b.id: {} for b in every}
         for p in s.scalars(select(BillPrice).order_by(BillPrice.year)):
             self.prices[p.bill_id][p.year] = p.pence
-        self.ticks = {}
+        self.renewals = {b.id: [] for b in every}
         for r in s.scalars(select(BillRenewal).order_by(BillRenewal.due)):
-            self.ticks[r.bill_id] = r
+            self.renewals[r.bill_id].append(r)
         self.payments = {b.id: [] for b in every}
         for p in s.scalars(select(Payment).order_by(Payment.year.desc(), Payment.id.desc())):
             self.payments[p.bill_id].append(p)
@@ -557,46 +586,72 @@ class House:
                 _from_ticks(self.s, bill, self.agreed(bill, year))
             self.note("extra", bill, not on, on)
 
-    def pay(self, bill, year, who, today):
-        """Someone paid an extra. If that was its next renewal, tick it off."""
-        due, now = bill.yearly and bill.due, self.payment(bill, year)
-        old = now and now.who
-        if now:
-            now.who, now.settled = who, None
-            tick = self.ticks.get(bill.id)
-            if tick and tick.due == now.due:
-                tick.who = who
-        else:
-            if due and money.year_start(money.this_month(due)) == year:
-                self.s.merge(BillRenewal(bill_id=bill.id, due=due, ticked=today, who=who))
-                bill.due = money.on_day(due, due.year + 1)
-            else:
-                due = None
-            self._fix_price(bill, year)
-            self.s.add(Payment(bill_id=bill.id, year=year, due=due or None, paid=today, who=who,
-                               share_bp=self.agreed(bill, year)))  # fmt: skip
-            bill.care = None  # that was for this time only
-        self.note("paid", bill, old, who, year)
+    def pay(self, bill, year, who, paid, due=None, skipped=False, settled=None):
+        """Someone paid an extra. If it has a date, that is ticked off too."""
+        if due:
+            self._tick_off(bill, due, paid, who)
+        self._fix_price(bill, year)
+        self.s.add(Payment(bill_id=bill.id, year=year, due=due, paid=paid, who=who,
+                           settled=settled, share_bp=self.agreed(bill, year)))  # fmt: skip
+        bill.care = None  # that was for this time only
+        if not skipped:  # the list has its price going to nothing
+            self.note("paid", bill, "", who, year)
+
+    def _tick_off(self, bill, due, paid, who):
+        self.s.merge(BillRenewal(bill_id=bill.id, due=due, ticked=paid, who=who))
+        if bill.yearly and bill.due <= due:
+            bill.due = money.on_day(bill.due, due.year + 1)
+
+    def _ticked(self, bill, due):
+        return next((t for t in self.renewals[bill.id] if due and t.due == due), None)
+
+    def change_payer(self, bill, payment, who):
+        """It was the other one who paid. This year's then has to be paid back anew."""
+        if who == payment.who:
+            return
+        self.note("paid", bill, payment.who, who, payment.year)
+        payment.who = who
+        if payment.year >= money.year_start(money.this_month()):
+            payment.settled = None
+        if tick := self._ticked(bill, payment.due):
+            tick.who = who
+
+    def change_day(self, bill, record, paid):
+        """It was paid on another day."""
+        if record.payment:
+            record.payment.paid = paid
+        if tick := self._ticked(bill, record.due):
+            tick.ticked = paid
 
     def _fix_price(self, bill, year):
         """What was paid stays put if an earlier year's price is changed later."""
-        if year not in self.prices[bill.id] and (pence := self.price(bill, year)) is not None:
+        if self.s.get(BillPrice, (bill.id, year)):
+            return
+        if (pence := self.price(bill, year)) is not None:
             self.s.add(BillPrice(bill_id=bill.id, year=year, pence=pence))
 
     def unpay(self, bill, payment):
-        tick = self.ticks.get(bill.id)
-        if tick and tick.due == payment.due:
-            bill.due = tick.due
-            self.s.delete(tick)
+        self._untick(bill, payment.due)
+        self._forget_skip(bill, payment.year)
         self.s.delete(payment)
         self.note("paid", bill, payment.who, "", payment.year)
 
-    def add_earlier(self, bill, today):
-        """A payment from before, to be filled in. Taken as already paid back."""
-        years = [p.year for p in self.payments[bill.id]]
-        year = min([*years, money.year_start(money.this_month(today))]) - 1
-        self.s.add(Payment(bill_id=bill.id, year=year, paid=today, who=self.me, settled=today,
-                           share_bp=self.agreed(bill, year)))  # fmt: skip
+    def _untick(self, bill, due):
+        """Its date goes back too, unless a later one has been dealt with since."""
+        if tick := self._ticked(bill, due):
+            if tick is self.renewals[bill.id][-1]:
+                bill.due = due
+            self.s.delete(tick)
+
+    def _forget_skip(self, bill, year):
+        """It is due that year after all, so it goes back to costing something."""
+        prices = self.prices[bill.id]
+        if prices.get(year) == 0:
+            row = self.s.get(BillPrice, (bill.id, year))
+            if year + 1 in prices:  # where its price was kept
+                row.pence = prices[year + 1]
+            else:
+                self.s.delete(row)
 
     def settle(self, bill, payment, on, today):
         self.note("settled", bill, "" if on else 1, 1 if on else "", payment.year)
@@ -648,25 +703,16 @@ class House:
             self.s.delete(row)
         self.note("price", bill, self.price(bill, year) if old is None else old, pence, year)
 
-    def tick(self, bill, due, today):
-        """Renewed, and the date moved on."""
-        if bill.extra and bill.yearly:  # whoever ticks it off paid it, until they say not
-            year = money.year_start(money.this_month(due))
-            if not self.payment(bill, year):
-                return self.pay(bill, year, self.me, today)
-        if bill.yearly:
-            bill.due = money.on_day(due, due.year + 1)
-        self.s.merge(BillRenewal(bill_id=bill.id, due=due, ticked=today, who=self.me))
-        self.note("renewed", bill, "", "1")
+    def tick(self, bill, due, paid, skipped=False):
+        """Paid or renewed, and the date moved on."""
+        self._tick_off(bill, due, paid, self.me)
+        if not skipped:
+            self.note("renewed", bill, "", "paid" if bill.yearly else "1")
 
-    def untick(self, bill):
-        tick = self.ticks[bill.id]
-        for p in self.payments[bill.id] if bill.extra else ():
-            if p.due == tick.due:
-                return self.unpay(bill, p)
-        bill.due = tick.due
-        self.s.delete(tick)
-        self.note("renewed", bill, "1", "")
+    def untick(self, bill, due):
+        self._untick(bill, due)
+        self._forget_skip(bill, money.year_start(money.this_month(due)))
+        self.note("renewed", bill, "paid" if bill.yearly else "1", "")
 
     def set_terms(self, year, **changes):
         """From this year on, until a later year that has its own."""
@@ -814,7 +860,10 @@ class House:
                 if e.new
                 else f"cleared the date of {e.name}"
             ),
-            "renewed": lambda: f"marked {e.name} as {'renewed' if e.new else 'not renewed'}",
+            "renewed": lambda: (
+                f"marked {e.name} as {'' if e.new else 'not '}"
+                + ("paid" if "paid" in (e.old, e.new) else "renewed")
+            ),
             "paid": lambda: (
                 f"marked {e.name} for {year} as paid by {whom(e.new)}"
                 if e.new

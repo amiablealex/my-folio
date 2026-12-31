@@ -127,6 +127,21 @@ def on_day(day, year):
         return day.replace(year=year, day=28)
 
 
+def paid_a_year_early(rows):
+    """Before 0.14 a payment counted for the next date, even one far into the next
+    financial year. It was this year's bill that was paid. Takes the bill, the date it
+    was for and the day it was paid, and gives those to move with their new date."""
+    rows = list(rows)
+    kept = {(bill, year_start(this_month(due))) for bill, due, _ in rows}
+    return [
+        (bill, due, on_day(due, due.year - 1))
+        for bill, due, paid in rows
+        if year_start(this_month(paid)) < year_start(this_month(due))
+        and (due - paid).days > 120
+        and (bill, year_start(this_month(due)) - 1) not in kept
+    ]
+
+
 def month_end(month):
     y, m = map(int, add_months(month, 1).split("-"))
     return date(y, m, 1) - timedelta(days=1)

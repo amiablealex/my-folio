@@ -2,7 +2,6 @@
 {% block title %}Setup · my-folio{% endblock %}
 {% block main %}
 {% macro options(rows, chosen) %}{% for o in rows %}<option value="{{ o.id }}"{% if o.id == chosen %} selected{% endif %}>{{ o.name }}</option>{% endfor %}{% endmacro %}
-{% macro held_in(h, name) %}<select class="in q" id="unit-{{ h.id }}" data-save="{{ url_for('setup.edit_holding', holding_id=h.id, field='unit') }}" aria-label="{{ name }} held in"><option value="">£</option>{{ options(units, h.unit_id) }}</select>{% endmacro %}
 <div class="wrap">
 <h1>Setup</h1>
 <datalist id="providers">{% for p in providers %}<option value="{{ p.name }}">{% endfor %}</datalist>
@@ -13,22 +12,9 @@
 <input class="in" name="provider" placeholder="Provider, if any" aria-label="Provider, if any" list="providers" maxlength="60" autocomplete="off">
 <select class="in" name="type" aria-label="Account type">{{ options(types, 0) }}</select>
 <button class="btn go">Add</button></form>
-{% if accounts %}<div class="scroll"><table class="t setup accts"><thead><tr><th scope="col">Name</th><th scope="col" class="l">Provider</th><th scope="col" class="l">Account type</th><th scope="col" class="l">Held in</th><th scope="col">My share %</th><th scope="col"><span class="vh">Actions</span></th></tr></thead><tbody>
-{% for a in accounts %}{% set many = shows_holdings(a) %}
-<tr><td>{{ ui.save("name-%d"|format(a.id), url_for("setup.edit_account", account_id=a.id, field="name"), a.name, "Account name", cls="q p0") }}</td>
-<td>{{ ui.save("provider-%d"|format(a.id), url_for("setup.edit_account", account_id=a.id, field="provider"), a.provider.name if a.provider else "", a.name ~ " provider", hint="No provider", extra='list="providers"') }}</td>
-<td><select class="in q" id="type-{{ a.id }}" data-save="{{ url_for('setup.edit_account', account_id=a.id, field='type') }}" data-whole aria-label="{{ a.name }} type">{{ options(types, a.type_id) }}</select></td>
-<td data-l="{{ 'Holdings' if many else 'Held in' }}">{% if many %}{% set live = a.holdings|rejectattr("sold_month")|list|length %}<a class="sc" data-swap href="{{ url_for('setup.page', open=None if opened == a.id else a.id) }}" aria-expanded="{{ 'true' if opened == a.id else 'false' }}">{{ live }} holding{{ "s" if live != 1 }} <span aria-hidden="true">{{ "▾" if opened == a.id else "▸" }}</span></a>{% else %}{{ held_in(a.holdings[0], a.name) }}{% endif %}</td>
-<td data-l="My share %">{{ ui.save("share-%d"|format(a.id), url_for("setup.edit_account", account_id=a.id, field="share"), a.share_bp|box, a.name ~ " my share %", cls="q num w62", extra='inputmode="decimal"') }}</td>
-<td><div class="row nw end">{% if not loop.first %}<button class="btn x" type="button" data-post="{{ url_for('setup.move_account', account_id=a.id) }}" aria-label="Move {{ a.name }} up">↑</button>{% endif %}{% if a.holdings|selectattr("id", "in", recorded)|list %}<button class="btn x" type="button" data-post="{{ url_for('setup.close_account', account_id=a.id) }}" title="Keeps the months already recorded">Close</button>{% else %}<button class="btn x" type="button" data-post="{{ url_for('setup.delete_account', account_id=a.id) }}" aria-label="Delete {{ a.name }}">×</button>{% endif %}</div></td></tr>
-{% if opened == a.id %}<tr class="sub"><td colspan="6"><div class="holds">
-<div class="ho hd"><span>Holding</span><span>Asset class</span><span>Held in</span><span></span></div>
-{% for h in a.holdings %}<div class="ho">{{ ui.save("holding-%d"|format(h.id), url_for("setup.edit_holding", holding_id=h.id, field="name"), h.name, "Holding name") }}
-<select class="in q" id="class-{{ h.id }}" data-save="{{ url_for('setup.edit_holding', holding_id=h.id, field='class') }}" aria-label="{{ h.name }} asset class"><option value="">{{ a.type.asset_class.name }}</option>{% for c in classes if c.id != a.type.class_id %}<option value="{{ c.id }}"{% if c.id == h.class_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
-{{ held_in(h, h.name) }}
-<span class="row nw end">{% if h.sold_month %}<span class="soft s">Sold {{ h.sold_month|short_month }}</span>{% endif %}<button class="btn x" type="button" data-post="{{ url_for('setup.delete_holding', holding_id=h.id) }}" aria-label="Delete {{ h.name }}"{% if h.id in recorded %} title="Also deletes its past balances"{% endif %}>×</button></span></div>{% endfor %}
-<div><button class="btn" type="button" data-added="[id^=holding-]" data-post="{{ url_for('checkin.add_holding', account_id=a.id) }}">+ Holding</button></div></div></td></tr>{% endif %}
-{% endfor %}</tbody></table></div>{% endif %}
+{% if accounts %}<div><div class="ac3 hd"><span>Account</span><span>Provider</span><span>Type</span><span>Holds</span><span class="r">My share</span></div>
+{% for a in accounts %}<div class="ac3 op">{{ ui.open("open-%d"|format(a.id), a.name, account=a.id) }}<span class="el soft pv">{{ a.provider.name if a.provider }}</span><span class="el ty">{{ a.type.name }}</span><span class="soft hs">{% if shows_holdings(a) %}{% set live = a.holdings|rejectattr("sold_month")|list|length %}{{ live }} holding{{ "s" if live != 1 }}{% elif a.holdings[0].unit %}{{ a.holdings[0].unit.name }}{% endif %}</span><span class="r soft sh3">{% if a.share_bp != 10000 %}{{ (a.share_bp / 100)|pc }}{% endif %}</span></div>
+{% endfor %}</div>{% endif %}
 {% if closed %}<details id="closed"><summary class="soft">Closed {{ closed|length }}</summary>{% for a in closed %}<div class="row btw nw lineup"><span class="el">{{ a.name }} <span class="soft s">{{ a.provider.name ~ ", " if a.provider }}{{ a.type.name }}</span></span><span class="row nw"><button class="btn x" type="button" data-post="{{ url_for('setup.reopen_account', account_id=a.id) }}">Reopen</button><button class="btn x" type="button" data-post="{{ url_for('setup.delete_account', account_id=a.id) }}" title="Also deletes its past balances" aria-label="Delete {{ a.name }}">×</button></span></div>{% endfor %}</details>{% endif %}
 </section>
 <section class="card" id="household"><details class="fold" id="fold-household" open><summary><h2>Household</h2></summary><div class="fin">
@@ -55,4 +41,5 @@
 <td>{{ remove("type", t) }}</td></tr>{% endfor %}</tbody></table></div><div class="w260">{{ adder("type", "New type") }}</div></div></details></section>
 <div class="g3 lists">{% for kind, title, what, rows in (("provider", "Providers", "New provider", providers), ("unit", "Units", "New unit, such as BTC", units), ("class", "Asset classes", "New class", classes), ("category", "Investment categories", "New category", categories), ("region", "Countries and regions", "New region", regions), ("tax", "Tax statuses", "New status", taxes)) %}<section class="card tight"{% if kind in ("category", "region") %} id="{{ kind }}"{% endif %}><details class="fold" id="fold-{{ kind }}" open><summary><h2>{{ title }}</h2>{% if kind == "class" %}<span class="soft s">Investment</span>{% endif %}</summary><div class="fin"><div>{% if kind == "unit" %}<div class="row nw gap2 fixed">£</div>{% endif %}{% for row in rows %}<div class="row nw gap2">{{ name(kind, row) }}{% if kind == "class" %}<input type="checkbox" class="fix" id="class-invested-{{ row.id }}" data-save="{{ url_for('setup.edit_class', row_id=row.id) }}" aria-label="{{ row.name }} is an investment"{% if row.invested %} checked{% endif %}>{% endif %}{{ remove(kind, row) }}</div>{% endfor %}</div>{{ adder(kind, what) }}</div></details></section>{% endfor %}</div>
 </div>
+{% include "_account.html" %}
 {% endblock %}

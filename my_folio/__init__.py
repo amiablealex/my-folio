@@ -18,6 +18,7 @@ from .problem import Problem
 from .sessions import Attempts, Invites, SignIns
 from .vault import People
 from .version import VERSION
+from .web import here
 
 csrf = CSRFProtect()
 
@@ -125,6 +126,7 @@ def create_app(**overrides):
         prev_month=lambda m: money.add_months(m, -1),
     )
     app.jinja_env.globals.update(
+        here=here,
         version=VERSION,
         demo=app.config["DEMO"],
         desktop=app.config["DESKTOP"],

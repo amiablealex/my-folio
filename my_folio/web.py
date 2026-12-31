@@ -17,14 +17,24 @@ MAX_TEXT = 200
 
 
 def back(fallback="main.home", **changes):
-    """Return to the page the change was made on, with any changes to its address."""
+    """Return to the page the change was made on, with any changes to its address.
+    One that is None is taken out of it."""
     came_from = urlsplit(request.referrer or "")
     here = request.script_root  # only inside Home Assistant, which can change the host
     ours = came_from.path.startswith(f"{here}/") if here else came_from.netloc == request.host
     if ours and came_from.path.startswith("/"):
-        query = urlencode(dict(parse_qsl(came_from.query)) | changes)
+        query = dict(parse_qsl(came_from.query)) | changes
+        query = urlencode({k: v for k, v in query.items() if v is not None})
         return redirect(came_from.path + (f"?{query}" if query else ""), 303)
     return redirect(url_for(fallback), 303)
+
+
+def here(**changes):
+    """The address of the page being shown, with any changes to it. This is how a
+    card opens over a page, and closes again."""
+    query = request.args.to_dict() | changes
+    query = urlencode({k: v for k, v in query.items() if v is not None})
+    return request.script_root + request.path + (f"?{query}" if query else "")
 
 
 def text(limit=MAX_TEXT, needed=True, name="value"):
